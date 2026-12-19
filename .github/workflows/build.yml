@@ -18,12 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        minecraft: ['1.21', '1.21.1']
     env:
-      MC: ${{ matrix.minecraft }}
       VERSION: ${{ inputs.mod-version || '0.0.0' }}
     steps:
       - uses: actions/checkout@v4
@@ -32,16 +27,21 @@ jobs:
           java-version: '21'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build and verify the target JAR
+      - name: Build and verify the configured NeoForge JAR
+        id: jar
         run: |
-          ./gradlew build "-Pminecraft_version=$MC" "-Pmod_version=$VERSION"
-          jar="build/libs/serverenhancedmod-neoforge-$MC-$VERSION.jar"
+          ./gradlew build "-Pmod_version=$VERSION"
+          mc=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          neo=$(sed -n 's/^neo_version=//p' gradle.properties)
+          jar="build/libs/serverenhancedmod-neoforge-$mc-$VERSION.jar"
           unzip -tqq "$jar"
           unzip -p "$jar" META-INF/neoforge.mods.toml > "$RUNNER_TEMP/mod.toml"
           grep -F "version=\"$VERSION\"" "$RUNNER_TEMP/mod.toml"
-          grep -F "versionRange=\"[$MC]\"" "$RUNNER_TEMP/mod.toml"
+          grep -F "versionRange=\"[$mc]\"" "$RUNNER_TEMP/mod.toml"
+          grep -F "versionRange=\"[$neo,)\"" "$RUNNER_TEMP/mod.toml"
+          echo "path=$jar" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: neoforge-${{ matrix.minecraft }}
-          path: build/libs/serverenhancedmod-neoforge-${{ matrix.minecraft }}-${{ env.VERSION }}.jar
+          name: server-enhanced-mod
+          path: ${{ steps.jar.outputs.path }}
           if-no-files-found: error

@@ -1,6 +1,6 @@
 # Server Enhanced Mod
 
-A NeoForge server-side mod for Minecraft 1.21 and 1.21.1, designed for internal use. It provides utility features to enhance server administration and monitoring.
+A NeoForge server-side mod for Minecraft 1.21.1, designed for internal use. It provides utility features to enhance server administration and monitoring.
 
 ## Features
 
@@ -34,7 +34,7 @@ port = 9225
 ## Use with mcmod
 
 Add this entry under `mods` in the **modpack's** `packspec.json`. The example
-assumes a multi-target release tagged `v1.0.4`. Use the exact tag of a
+assumes a release tagged `v1.0.4`. Use the exact tag of a
 published release. The server also needs Kotlin for Forge 5.10 or newer.
 
 ```json
@@ -66,8 +66,8 @@ mcmod build --target server
 ```
 
 The `github-release` source requires `repo`, `tag` and `assetPattern`.
-Publish one matching runtime JAR per loader and Minecraft version as a
-GitHub Release asset. For NeoForge 1.21.1 the pattern above matches
+Each release provides one runtime JAR. For NeoForge 1.21.1 the pattern
+above matches
 `serverenhancedmod-neoforge-1.21.1-1.0.4.jar`. The `{tag}` placeholder
 would include the leading `v`, so the pattern uses `*` for the mod version.
 The separate `git` source reads a root `packspec.json` on `main` or
@@ -75,10 +75,15 @@ The separate `git` source reads a root `packspec.json` on `main` or
 
 ## Build and release
 
+Local builds, CI and releases use the same Minecraft and NeoForge versions
+from `gradle.properties`. To upgrade, update `minecraft_version`, `neo_version`
+and the matching `parchment_mappings_version`, then verify the mod against
+the new API.
+
 Use JDK 21. For a local build, pass the mod version **without** `v`.
 
 ```sh
-./gradlew build -Pminecraft_version=1.21.1 -Pmod_version=1.0.4
+./gradlew build -Pmod_version=1.0.4
 ```
 
 ### Publish from GitHub Actions
@@ -92,19 +97,13 @@ Open **Actions → Release → Run workflow** and select `main`.
   From `v1.2.3`, `patch` (default) gives `v1.2.4`, `minor` gives `v1.3.0`
   and `major` gives `v2.0.0`.
 
-Click **Run workflow**. Actions builds both Minecraft targets in parallel
-using the numeric version. After verifying every JAR, it creates the tag
-at the selected commit and publishes a GitHub Release with the JARs and
-GitHub-generated release notes. No manual tagging or Gradle edits are
-needed. Pushing a tag alone does not publish a release.
+Click **Run workflow**. Actions builds one JAR for the configured Minecraft
+version, checks the embedded mod and platform versions, then publishes
+the tag and GitHub Release with that JAR and GitHub-generated notes.
+Pushing a tag alone does not publish a release.
 
 | Field | Example |
 | --- | --- |
 | Git tag, GitHub Release tag and mcmod `source.tag` | `v1.0.4` |
 | Gradle `mod_version` and embedded NeoForge mod version | `1.0.4` |
-| Minecraft 1.21 asset | `serverenhancedmod-neoforge-1.21-1.0.4.jar` |
 | Minecraft 1.21.1 asset | `serverenhancedmod-neoforge-1.21.1-1.0.4.jar` |
-
-The default local Minecraft target is 1.21. For a new target, add its
-NeoForge version in `gradle.properties` and its Minecraft version in
-`.github/workflows/build.yml`. Each JAR declares its exact target.

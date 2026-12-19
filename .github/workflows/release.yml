@@ -29,7 +29,6 @@ jobs:
     outputs:
       tag: ${{ steps.select.outputs.tag }}
       version: ${{ steps.select.outputs.version }}
-      targets: ${{ steps.select.outputs.targets }}
     steps:
       - name: Require the main branch
         run: test "$GITHUB_REF" = refs/heads/main
@@ -47,7 +46,6 @@ jobs:
           import os
           import re
           import subprocess
-          from pathlib import Path
 
           stable = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
           tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
@@ -66,15 +64,10 @@ jobs:
               selected = latest[:index] + (latest[index] + 1,) + (0,) * (2 - index)
 
           version = ".".join(map(str, selected))
-          properties = Path("gradle.properties").read_text()
-          targets = re.findall(r"^neo_version\.([0-9.]+)=", properties, re.MULTILINE)
-          if not targets:
-              raise SystemExit("No Minecraft targets in gradle.properties")
           print(f"Publishing v{version} from {os.environ['GITHUB_SHA']}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"tag=v{version}", file=output)
               print(f"version={version}", file=output)
-              print("targets=" + " ".join(targets), file=output)
 
   build:
     needs: version
@@ -91,24 +84,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: neoforge-*
-          merge-multiple: true
-          path: jars
-      - name: Create the tag and release with all verified JARs
+          name: server-enhanced-mod
+          path: release
+      - name: Publish the verified JAR with GitHub-generated release notes
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
           VERSION: ${{ needs.version.outputs.version }}
-          TARGETS: ${{ needs.version.outputs.targets }}
         run: |
-          read -r -a targets <<< "$TARGETS"
-          jars=()
-          for mc in "${targets[@]}"; do
-            jar="jars/serverenhancedmod-neoforge-$mc-$VERSION.jar"
-            unzip -tqq "$jar"
-            jars+=("$jar")
-          done
-          gh release create "$TAG" "${jars[@]}" \
+          jars=(release/*.jar)
+          if [[ ${#jars[@]} != 1 || ! -f "${jars[0]}" || "${jars[0]}" != release/serverenhancedmod-neoforge-*-"$VERSION".jar ]]; then
+            echo "::error::Expected exactly one Server Enhanced Mod JAR for $TAG"
+            exit 1
+          fi
+          unzip -tqq "${jars[0]}"
+          gh release create "$TAG" "${jars[0]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
