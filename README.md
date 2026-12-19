@@ -1,6 +1,6 @@
 # Server Enhanced Mod
 
-A NeoForge server-side mod for Minecraft 1.21, designed for internal use. It provides utility features to enhance server administration and monitoring.
+A NeoForge server-side mod for Minecraft 1.21 and 1.21.1, designed for internal use. It provides utility features to enhance server administration and monitoring.
 
 ## Features
 
@@ -34,10 +34,12 @@ port = 9225
 ## Build
 
 ```bash
-./gradlew build
+./gradlew build -Pminecraft_version=1.21.1
 ```
 
-Output jar is located in `build/libs/`.
+The default target is 1.21. Each target has its own NeoForge version in
+`gradle.properties`. Add a corresponding build matrix entry when adding a
+supported Minecraft version. Each JAR declares its exact Minecraft target.
 
 ## Release
 
@@ -47,3 +49,18 @@ Push a version tag to trigger a GitHub Actions build and publish to GitHub Relea
 git tag v1.0.0
 git push origin v1.0.0
 ```
+
+Release tags use `vX.Y.Z`. A release includes a separate
+`serverenhancedmod-neoforge-<minecraft>-<version>.jar` per target.
+For mcmod, use a published tag with the following source settings.
+
+```json
+{
+  "type": "github-release",
+  "repo": "orangeboyChen/mc-server-enhanced-mod",
+  "tag": "v*",
+  "assetPattern": "serverenhancedmod-{loader}-{mcVersion}-*.jar"
+}
+```
+
+Older releases through v1.0.3 contain a single unqualified JAR.

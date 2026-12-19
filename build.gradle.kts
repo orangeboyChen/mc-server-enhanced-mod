@@ -17,8 +17,9 @@ val modGroupId = property("mod_group_id") as String
 val modName = property("mod_name") as String
 val modLicense = property("mod_license") as String
 val minecraftVersion = property("minecraft_version") as String
-val minecraftVersionRange = property("minecraft_version_range") as String
-val neoVersion = property("neo_version") as String
+val minecraftVersionRange = "[$minecraftVersion]"
+val neoVersion = providers.gradleProperty("neo_version.$minecraftVersion").orNull
+    ?: error("Unsupported Minecraft target $minecraftVersion")
 val loaderVersionRange = property("loader_version_range") as String
 val parchmentMappingsVersion = property("parchment_mappings_version") as String
 val parchmentMinecraftVersion = property("parchment_minecraft_version") as String
@@ -36,7 +37,7 @@ repositories {
 }
 
 base {
-    archivesName.set(modId)
+    archivesName.set("$modId-neoforge-$minecraftVersion")
 }
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))
