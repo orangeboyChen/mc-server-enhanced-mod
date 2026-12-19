@@ -72,8 +72,11 @@ jobs:
             "https://maven.neoforged.net/releases/net/neoforged/neoforge/$neo/neoforge-$neo-installer.jar" \
             --output installer.jar
           java -jar installer.jar --installServer .
+          # The published all-in-one Mod includes the Kotlin language provider.
+          kff_url=$(curl --fail --silent --show-error --retry 3 \
+            "https://api.modrinth.com/v2/project/ordsPcFz/version/$kff" \
+            | jq -er --arg file "kotlinforforge-$kff-all.jar" '.files[] | select(.filename == $file) | .url')
           curl --fail --silent --show-error --location --retry 3 \
-            "https://thedarkcolour.github.io/KotlinForForge/thedarkcolour/kotlinforforge-neoforge/$kff/kotlinforforge-neoforge-$kff.jar" \
-            --output "mods/kotlinforforge-neoforge-$kff.jar"
-      - name: Start server and verify online players endpoint
+            "$kff_url" --output "mods/kotlinforforge-$kff-all.jar"
+      - name: Verify Mod loads and server starts
         run: python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server"
