@@ -1,27 +1,80 @@
 name: Release
+run-name: Publish Server Enhanced Mod (${{ inputs.version || inputs.bump }})
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version with v, for example v1.0.4. Overrides bump."
+        required: false
+        type: string
+      bump:
+        description: "Increment the latest stable tag when version is empty"
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
 
 permissions:
   contents: read
 
+concurrency:
+  group: server-enhanced-mod-release
+  cancel-in-progress: false
+
 jobs:
   version:
-    name: Convert vX.Y.Z tag to X.Y.Z mod version
+    name: Select release version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.tag.outputs.version }}
+      tag: ${{ steps.select.outputs.tag }}
+      version: ${{ steps.select.outputs.version }}
+      targets: ${{ steps.select.outputs.targets }}
     steps:
-      - name: Require a Git tag such as v1.0.4
-        id: tag
+      - name: Require the main branch
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the GitHub tag and Gradle version
+        id: select
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
+        shell: python
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Expected a vX.Y.Z Git tag such as v1.0.4"
-            exit 1
-          fi
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          stable = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+          tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
+          versions = [tuple(map(int, m.groups())) for tag in tags if (m := stable.fullmatch(tag))]
+          latest = max(versions, default=(0, 0, 0))
+          manual = os.environ["MANUAL_VERSION"]
+          if manual:
+              match = stable.fullmatch(manual)
+              if not match:
+                  raise SystemExit("Use vX.Y.Z, for example v1.0.4")
+              selected = tuple(map(int, match.groups()))
+              if versions and selected <= latest:
+                  raise SystemExit("Version must exceed v" + ".".join(map(str, latest)))
+          else:
+              index = ("major", "minor", "patch").index(os.environ["BUMP"])
+              selected = latest[:index] + (latest[index] + 1,) + (0,) * (2 - index)
+
+          version = ".".join(map(str, selected))
+          properties = Path("gradle.properties").read_text()
+          targets = re.findall(r"^neo_version\.([0-9.]+)=", properties, re.MULTILINE)
+          if not targets:
+              raise SystemExit("No Minecraft targets in gradle.properties")
+          print(f"Publishing v{version} from {os.environ['GITHUB_SHA']}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"tag=v{version}", file=output)
+              print(f"version={version}", file=output)
+              print("targets=" + " ".join(targets), file=output)
 
   build:
     needs: version
@@ -30,7 +83,8 @@ jobs:
       mod-version: ${{ needs.version.outputs.version }}
 
   release:
-    needs: build
+    name: Publish ${{ needs.version.outputs.tag }}
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,8 +94,22 @@ jobs:
           pattern: neoforge-*
           merge-multiple: true
           path: jars
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: jars/*.jar
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+      - name: Create the tag and release with all verified JARs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TARGETS: ${{ needs.version.outputs.targets }}
+        run: |
+          read -r -a targets <<< "$TARGETS"
+          jars=()
+          for mc in "${targets[@]}"; do
+            jar="jars/serverenhancedmod-neoforge-$mc-$VERSION.jar"
+            unzip -tqq "$jar"
+            jars+=("$jar")
+          done
+          gh release create "$TAG" "${jars[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes

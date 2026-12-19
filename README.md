@@ -81,16 +81,22 @@ Use JDK 21. For a local build, pass the mod version **without** `v`.
 ./gradlew build -Pminecraft_version=1.21.1 -Pmod_version=1.0.4
 ```
 
-To publish, push a new **`vX.Y.Z`** tag on the commit to release. For example,
+### Publish from GitHub Actions
 
-```sh
-git tag v1.0.4
-git push origin v1.0.4
-```
+Open **Actions → Release → Run workflow** and select `main`.
 
-Only a tag push triggers publication. A bare `1.0.4` tag does not trigger
-the workflow. GitHub Actions strips `v` before calling Gradle, so there is
-no need to edit `gradle.properties` for a release.
+- To choose an exact version, enter **`v1.0.4`** in **version**. Include
+  the leading `v`. This value overrides **bump** and must exceed the highest
+  existing stable `vX.Y.Z` tag.
+- To increment automatically, leave **version** blank and select **bump**.
+  From `v1.2.3`, `patch` (default) gives `v1.2.4`, `minor` gives `v1.3.0`
+  and `major` gives `v2.0.0`.
+
+Click **Run workflow**. Actions builds both Minecraft targets in parallel
+using the numeric version. After verifying every JAR, it creates the tag
+at the selected commit and publishes a GitHub Release with the JARs and
+GitHub-generated release notes. No manual tagging or Gradle edits are
+needed. Pushing a tag alone does not publish a release.
 
 | Field | Example |
 | --- | --- |
