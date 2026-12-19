@@ -10,13 +10,13 @@ import net.neoforged.neoforge.common.ModConfigSpec
 object Config {
     private lateinit var livingDeathURL: ModConfigSpec.ConfigValue<String>
     private lateinit var livingDeathAuth: ModConfigSpec.ConfigValue<String>
-    private lateinit var prometheusPortConfig: ModConfigSpec.IntValue
+    private lateinit var httpPortConfig: ModConfigSpec.IntValue
 
     val livingDeath: LivingDeathConfig
         get() = LivingDeathConfig(url = livingDeathURL.get(), auth = livingDeathAuth.get())
 
-    val prometheusPort: Int
-        get() = prometheusPortConfig.get()
+    val httpPort: Int
+        get() = httpPortConfig.get()
 
     val spec: ModConfigSpec
 
@@ -30,8 +30,8 @@ object Config {
             livingDeathAuth = define("auth", "")
         }
         builder.into("prometheus") {
-            comment("Prometheus metrics HTTP server port. Set to 0 to disable.")
-            prometheusPortConfig = defineInRange("port", 9225, 0, 65535)
+            comment("HTTP server port for /metrics and /players. Set to 0 to disable the HTTP server.")
+            httpPortConfig = defineInRange("port", 9225, 0, 65535)
         }
         spec = builder.build()
     }

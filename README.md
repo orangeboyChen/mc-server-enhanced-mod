@@ -7,10 +7,8 @@ A NeoForge server-side mod for Minecraft 1.21.1, designed for internal use. It p
 ### Prometheus Metrics Exporter
 Exposes server metrics via an HTTP endpoint (`/metrics`) in Prometheus format for monitoring and alerting.
 
-- Configurable port (default: `9225`, set to `0` to disable)
-- Zero external dependencies — uses plain Java sockets
-
-The same HTTP server serves `GET /players` with the current online player
+### Online Player API
+Serves `GET /players` with the current online player
 count and account names. A successful response looks like
 `{"count":2,"players":["Alice","Bob"]}`. An empty server returns
 `{"count":0,"players":[]}`. The endpoint returns HTTP 503 when the server
@@ -27,6 +25,8 @@ In-game command system (`/location`) for saving, retrieving, and removing named 
 ## Configuration
 
 On Minecraft 1.21.1, edit `config/serverenhancedmod-server.toml` in the server directory.
+The shared HTTP listener uses the existing `prometheus.port` setting for both routes.
+It defaults to `9225`. Set it to `0` to disable the listener.
 
 ```toml
 [living-death-notification]

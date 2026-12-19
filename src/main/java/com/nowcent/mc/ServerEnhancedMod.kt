@@ -1,15 +1,20 @@
 package com.nowcent.mc
 
 import com.mojang.logging.LogUtils
+import com.nowcent.mc.component.http.HttpResponse
+import com.nowcent.mc.component.http.ServerHttp
 import com.nowcent.mc.component.livingdeath.LivingDeathManager
 import com.nowcent.mc.component.locationcache.logic.LocationCacheManager
+import com.nowcent.mc.component.players.OnlinePlayersEndpoint
 import com.nowcent.mc.component.prometheus.PrometheusManager
+import com.nowcent.mc.component.prometheus.PrometheusMetrics
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.ModContainer
 import net.neoforged.fml.common.Mod
 import net.neoforged.fml.config.ModConfig
 import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.event.server.ServerStartedEvent
 import net.neoforged.neoforge.event.server.ServerStartingEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 
@@ -40,7 +45,20 @@ class ServerEnhancedMod(modEventBus: IEventBus, modContainer: ModContainer) {
     }
 
     @SubscribeEvent
+    fun onServerStarted(event: ServerStartedEvent) {
+        val server = event.server
+        ServerHttp.start(
+            Config.httpPort,
+            mapOf(
+                "/metrics" to { HttpResponse(200, PrometheusMetrics.collect(), "text/plain; version=0.0.4; charset=utf-8") },
+                "/players" to { OnlinePlayersEndpoint.get(server) }
+            )
+        )
+    }
+
+    @SubscribeEvent
     fun onServerStopping(event: ServerStoppingEvent) {
+        ServerHttp.stop()
         LocationCacheManager.cleanup()
     }
 }
