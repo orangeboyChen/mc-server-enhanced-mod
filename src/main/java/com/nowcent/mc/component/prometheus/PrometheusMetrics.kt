@@ -1,99 +1,12 @@
 package com.nowcent.mc.component.prometheus
 
 import com.mojang.logging.LogUtils
-import net.minecraft.server.MinecraftServer
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.ServerSocket
-import java.net.Socket
 
-/**
- * @author orangeboyChen
- * @version 1.0
- * @date 2026/5/28 00:00
- */
-object PrometheusMetricsServer {
+object PrometheusMetrics {
 
     private val logger = LogUtils.getLogger()
-    private var serverSocket: ServerSocket? = null
-    private var serverThread: Thread? = null
-    private var minecraftServer: MinecraftServer? = null
-    @Volatile
-    private var running = false
 
-    fun start(mcServer: MinecraftServer, port: Int) {
-        minecraftServer = mcServer
-        try {
-            serverSocket = ServerSocket(port)
-            running = true
-            serverThread = Thread({
-                while (running) {
-                    try {
-                        val client = serverSocket?.accept() ?: break
-                        handleClient(client)
-                    } catch (e: Exception) {
-                        if (running) {
-                            logger.debug("[PrometheusMetrics] Accept error: ${e.message}")
-                        }
-                    }
-                }
-            }, "PrometheusMetrics-Server").apply {
-                isDaemon = true
-                start()
-            }
-            logger.info("[PrometheusMetrics] Metrics server started on port $port")
-        } catch (e: Exception) {
-            logger.error("[PrometheusMetrics] Failed to start metrics server on port $port", e)
-        }
-    }
-
-    fun stop() {
-        running = false
-        serverSocket?.close()
-        serverSocket = null
-        serverThread = null
-        minecraftServer = null
-        logger.info("[PrometheusMetrics] Metrics server stopped")
-    }
-
-    private fun handleClient(client: Socket) {
-        Thread({
-            client.use { socket ->
-                try {
-                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-                    val requestLine = reader.readLine() ?: return@use
-
-                    // Consume remaining headers
-                    while (reader.readLine()?.isNotEmpty() == true) { /* skip */ }
-
-                    val output = socket.getOutputStream()
-
-                    if (requestLine.startsWith("GET /metrics")) {
-                        val body = buildString { appendLogisticsMetrics() }
-                        val bodyBytes = body.toByteArray(Charsets.UTF_8)
-                        val response = buildString {
-                            append("HTTP/1.1 200 OK\r\n")
-                            append("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n")
-                            append("Content-Length: ${bodyBytes.size}\r\n")
-                            append("Connection: close\r\n")
-                            append("\r\n")
-                        }
-                        output.write(response.toByteArray(Charsets.UTF_8))
-                        output.write(bodyBytes)
-                    } else {
-                        val response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        output.write(response.toByteArray(Charsets.UTF_8))
-                    }
-                    output.flush()
-                } catch (e: Exception) {
-                    logger.debug("[PrometheusMetrics] Error handling request: ${e.message}")
-                }
-            }
-        }, "PrometheusMetrics-Handler").apply {
-            isDaemon = true
-            start()
-        }
-    }
+    fun collect(): String = buildString { appendLogisticsMetrics() }
 
     private fun StringBuilder.appendLogisticsMetrics() {
         try {

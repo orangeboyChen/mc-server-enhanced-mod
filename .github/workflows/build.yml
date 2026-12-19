@@ -45,3 +45,50 @@ jobs:
           name: server-enhanced-mod
           path: ${{ steps.jar.outputs.path }}
           if-no-files-found: error
+
+  server-smoke-test:
+    name: NeoForge server E2E
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-enhanced-mod
+          path: ${{ runner.temp }}/neoforge-server/mods
+      - name: Install NeoForge and Kotlin for Forge
+        run: |
+          neo=$(sed -n 's/^neo_version=//p' gradle.properties)
+          kff=$(sed -n 's/^kotlin_for_forge_version=//p' gradle.properties)
+          cd "$RUNNER_TEMP/neoforge-server"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/$neo/neoforge-$neo-installer.jar" \
+            --output installer.jar
+          java -jar installer.jar --installServer .
+          # The published all-in-one Mod includes the Kotlin language provider.
+          kff_url=$(curl --fail --silent --show-error --retry 3 \
+            "https://api.modrinth.com/v2/project/ordsPcFz/version/$kff" \
+            | jq -er --arg file "kotlinforforge-$kff-all.jar" '.files[] | select(.filename == $file) | .url')
+          curl --fail --silent --show-error --location --retry 3 \
+            "$kff_url" --output "mods/kotlinforforge-$kff-all.jar"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install headless Minecraft client
+        run: |
+          npm install --prefix "$RUNNER_TEMP/neoforge-client" --ignore-scripts \
+            --no-package-lock --no-audit --no-fund minecraft-protocol@1.68.0
+      - name: Run Mod checks with a connected player
+        env:
+          NODE_PATH: ${{ runner.temp }}/neoforge-client/node_modules
+        run: |
+          mc=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server" "$mc"
