@@ -1,43 +1,105 @@
 name: Release
+run-name: Publish Server Enhanced Mod (${{ inputs.version || inputs.bump }})
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version with v, for example v1.0.4. Overrides bump."
+        required: false
+        type: string
+      bump:
+        description: "Increment the latest stable tag when version is empty"
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: server-enhanced-mod-release
+  cancel-in-progress: false
 
 jobs:
-  build:
+  version:
+    name: Select release version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.select.outputs.tag }}
+      version: ${{ steps.select.outputs.version }}
     steps:
+      - name: Require the main branch
+        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
         with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Set mod version from tag
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the GitHub tag and Gradle version
+        id: select
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
+        shell: python
         run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
-          sed -i "s/^mod_version=.*/mod_version=$VERSION/" gradle.properties
+          import os
+          import re
+          import subprocess
 
-      - name: Build mod
-        run: ./gradlew build
+          stable = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+          tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).splitlines()
+          versions = [tuple(map(int, m.groups())) for tag in tags if (m := stable.fullmatch(tag))]
+          latest = max(versions, default=(0, 0, 0))
+          manual = os.environ["MANUAL_VERSION"]
+          if manual:
+              match = stable.fullmatch(manual)
+              if not match:
+                  raise SystemExit("Use vX.Y.Z, for example v1.0.4")
+              selected = tuple(map(int, match.groups()))
+              if versions and selected <= latest:
+                  raise SystemExit("Version must exceed v" + ".".join(map(str, latest)))
+          else:
+              index = ("major", "minor", "patch").index(os.environ["BUMP"])
+              selected = latest[:index] + (latest[index] + 1,) + (0,) * (2 - index)
 
-      - name: Get version from tag
-        id: version
-        run: echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          version = ".".join(map(str, selected))
+          print(f"Publishing v{version} from {os.environ['GITHUB_SHA']}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"tag=v{version}", file=output)
+              print(f"version={version}", file=output)
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      mod-version: ${{ needs.version.outputs.version }}
+
+  release:
+    name: Publish ${{ needs.version.outputs.tag }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          name: Release ${{ steps.version.outputs.version }}
-          files: build/libs/*.jar
-          generate_release_notes: true
+          name: server-enhanced-mod
+          path: release
+      - name: Publish the verified JAR with GitHub-generated release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          jars=(release/*.jar)
+          if [[ ${#jars[@]} != 1 || ! -f "${jars[0]}" || "${jars[0]}" != release/serverenhancedmod-neoforge-*-"$VERSION".jar ]]; then
+            echo "::error::Expected exactly one Server Enhanced Mod JAR for $TAG"
+            exit 1
+          fi
+          unzip -tqq "${jars[0]}"
+          gh release create "$TAG" "${jars[0]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes

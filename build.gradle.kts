@@ -16,13 +16,15 @@ val modVersion = property("mod_version") as String
 val modGroupId = property("mod_group_id") as String
 val modName = property("mod_name") as String
 val modLicense = property("mod_license") as String
-val minecraftVersion = property("minecraft_version") as String
-val minecraftVersionRange = property("minecraft_version_range") as String
+val targetMinecraftVersion = property("minecraft_version") as String
+val minecraftVersionRange = "[$targetMinecraftVersion]"
 val neoVersion = property("neo_version") as String
 val loaderVersionRange = property("loader_version_range") as String
 val parchmentMappingsVersion = property("parchment_mappings_version") as String
-val parchmentMinecraftVersion = property("parchment_minecraft_version") as String
 
+require(!modVersion.startsWith("v", ignoreCase = true)) {
+    "Use -Pmod_version=1.0.4 without the v prefix. Only the Git tag uses v1.0.4."
+}
 version = modVersion
 group = modGroupId
 
@@ -36,7 +38,7 @@ repositories {
 }
 
 base {
-    archivesName.set(modId)
+    archivesName.set("$modId-neoforge-$targetMinecraftVersion")
 }
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))
@@ -46,7 +48,7 @@ neoForge {
 
     parchment {
         mappingsVersion = parchmentMappingsVersion
-        minecraftVersion = parchmentMinecraftVersion
+        minecraftVersion = targetMinecraftVersion
     }
 
     runs {
@@ -102,7 +104,7 @@ dependencies {
 
 val generateModMetadata by tasks.registering(ProcessResources::class) {
     val replaceProperties = mapOf(
-        "minecraft_version" to minecraftVersion,
+        "minecraft_version" to targetMinecraftVersion,
         "minecraft_version_range" to minecraftVersionRange,
         "neo_version" to neoVersion,
         "loader_version_range" to loaderVersionRange,
