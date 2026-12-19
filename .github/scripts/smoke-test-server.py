@@ -7,6 +7,7 @@ from queue import Queue
 import signal
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 from urllib.request import urlopen
@@ -74,11 +75,12 @@ def verify_player_and_webhook(minecraft_version, webhook):
     print("The player endpoint returned to zero after the client disconnected.")
 
 
-def start_server(server_dir, minecraft_version, webhook):
+def start_server(server_dir, minecraft_version, webhook, world_name):
     (server_dir / "eula.txt").write_text("eula=true\n")
     (server_dir / "server.properties").write_text(
         "server-ip=127.0.0.1\n"
         "online-mode=false\n"
+        f"level-name={world_name}\n"
         "level-type=minecraft:flat\n"
         "generate-structures=false\n"
         "view-distance=2\n"
@@ -126,6 +128,8 @@ if __name__ == "__main__":
         webhook.notifications = Queue()
         Thread(target=webhook.serve_forever, daemon=True).start()
         try:
-            start_server(Path(sys.argv[1]), sys.argv[2], webhook)
+            server_dir = Path(sys.argv[1])
+            with TemporaryDirectory(prefix="e2e-world-", dir=server_dir) as world:
+                start_server(server_dir, sys.argv[2], webhook, Path(world).name)
         finally:
             webhook.shutdown()
