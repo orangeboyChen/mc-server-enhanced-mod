@@ -47,7 +47,7 @@ jobs:
           if-no-files-found: error
 
   server-smoke-test:
-    name: Load Mod on NeoForge server
+    name: NeoForge server E2E
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -86,7 +86,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/neoforge-client" --ignore-scripts \
             --no-package-lock --no-audit --no-fund minecraft-protocol@1.68.0
-      - name: Verify Mod loads and a player can join
+      - name: Run Mod checks with a connected player
         env:
           NODE_PATH: ${{ runner.temp }}/neoforge-client/node_modules
         run: |
