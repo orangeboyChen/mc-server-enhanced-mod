@@ -19,10 +19,11 @@ def wait_for_startup(server, log_path):
     raise TimeoutError("NeoForge did not load the Mod and finish starting in 120 seconds")
 
 
-def smoke_test(server_dir):
+def smoke_test(server_dir, minecraft_version):
     (server_dir / "eula.txt").write_text("eula=true\n")
     (server_dir / "server.properties").write_text(
         "server-ip=127.0.0.1\n"
+        "online-mode=false\n"
         "level-type=minecraft:flat\n"
         "generate-structures=false\n"
         "view-distance=2\n"
@@ -41,6 +42,15 @@ def smoke_test(server_dir):
         ) as server:
             try:
                 wait_for_startup(server, log_path)
+                username = "CiSmokePlayer"
+                subprocess.run(
+                    ["node", str(Path(__file__).with_name("join-server.cjs")), minecraft_version, username],
+                    check=True,
+                    timeout=30,
+                )
+                if f"{username} joined the game" not in log_path.read_text(errors="replace"):
+                    raise RuntimeError(f"NeoForge did not record {username} joining the game")
+                print(f"NeoForge confirmed {username} joined the game.")
                 server.communicate("stop\n", timeout=30)
                 if server.returncode != 0:
                     raise RuntimeError(f"NeoForge exited with code {server.returncode}")
@@ -54,4 +64,4 @@ def smoke_test(server_dir):
 
 
 if __name__ == "__main__":
-    smoke_test(Path(sys.argv[1]))
+    smoke_test(Path(sys.argv[1]), sys.argv[2])

@@ -78,5 +78,17 @@ jobs:
             | jq -er --arg file "kotlinforforge-$kff-all.jar" '.files[] | select(.filename == $file) | .url')
           curl --fail --silent --show-error --location --retry 3 \
             "$kff_url" --output "mods/kotlinforforge-$kff-all.jar"
-      - name: Verify Mod loads and server starts
-        run: python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install headless Minecraft client
+        run: |
+          npm install --prefix "$RUNNER_TEMP/neoforge-client" --ignore-scripts \
+            --no-package-lock --no-audit --no-fund minecraft-protocol@1.68.0
+      - name: Verify Mod loads and a player can join
+        env:
+          NODE_PATH: ${{ runner.temp }}/neoforge-client/node_modules
+        run: |
+          mc=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server" "$mc"
