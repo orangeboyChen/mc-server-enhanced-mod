@@ -98,7 +98,7 @@ configurations.runtimeClasspath.get().extendsFrom(localRuntime)
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8")
-    implementation("thedarkcolour:kotlinforforge-neoforge:5.10.0")
+    implementation("thedarkcolour:kotlinforforge-neoforge:${property("kotlin_for_forge_version")}")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0-RC")
 }
 
