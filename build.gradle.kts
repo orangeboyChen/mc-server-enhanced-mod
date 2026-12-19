@@ -24,6 +24,9 @@ val loaderVersionRange = property("loader_version_range") as String
 val parchmentMappingsVersion = property("parchment_mappings_version") as String
 val parchmentMinecraftVersion = property("parchment_minecraft_version") as String
 
+require(!modVersion.startsWith("v", ignoreCase = true)) {
+    "Use -Pmod_version=1.0.4 without the v prefix. Only the Git tag uses v1.0.4."
+}
 version = modVersion
 group = modGroupId
 

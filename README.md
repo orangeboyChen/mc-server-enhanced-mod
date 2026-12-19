@@ -20,7 +20,7 @@ In-game command system (`/location`) for saving, retrieving, and removing named 
 
 ## Configuration
 
-Server config is generated at `serverconfig/serverenhancedmod-server.toml`:
+On Minecraft 1.21.1, edit `config/serverenhancedmod-server.toml` in the server directory.
 
 ```toml
 [living-death-notification]
@@ -31,36 +31,74 @@ auth = ""
 port = 9225
 ```
 
-## Build
+## Use with mcmod
 
-```bash
-./gradlew build -Pminecraft_version=1.21.1
-```
-
-The default target is 1.21. Each target has its own NeoForge version in
-`gradle.properties`. Add a corresponding build matrix entry when adding a
-supported Minecraft version. Each JAR declares its exact Minecraft target.
-
-## Release
-
-Push a version tag to trigger a GitHub Actions build and publish to GitHub Releases:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Release tags use `vX.Y.Z`. A release includes a separate
-`serverenhancedmod-neoforge-<minecraft>-<version>.jar` per target.
-For mcmod, use a published tag with the following source settings.
+Add this entry under `mods` in the **modpack's** `packspec.json`. The example
+assumes a multi-target release tagged `v1.0.4`. Use the exact tag of a
+published release. The server also needs Kotlin for Forge 5.10 or newer.
 
 ```json
 {
-  "type": "github-release",
-  "repo": "orangeboyChen/mc-server-enhanced-mod",
-  "tag": "v*",
-  "assetPattern": "serverenhancedmod-{loader}-{mcVersion}-*.jar"
+  "server-enhanced-mod": {
+    "name": "Server Enhanced Mod",
+    "scope": "server",
+    "loader": ["neoforge"],
+    "source": {
+      "type": "github-release",
+      "repo": "orangeboyChen/mc-server-enhanced-mod",
+      "tag": "v1.0.4",
+      "assetPattern": "serverenhancedmod-{loader}-{mcVersion}-*.jar"
+    }
+  }
 }
 ```
 
-Older releases through v1.0.3 contain a single unqualified JAR.
+For the existing **v1.0.3** release, use `"tag": "v1.0.3"` and
+`"assetPattern": "serverenhancedmod-*.jar"`. That release has one JAR
+built for Minecraft 1.21. Its filename cannot select a Minecraft version.
+
+Run these commands from the modpack directory after choosing a release.
+
+```sh
+mcmod validate
+mcmod lock
+mcmod build --target server
+```
+
+The `github-release` source requires `repo`, `tag` and `assetPattern`.
+Publish one matching runtime JAR per loader and Minecraft version as a
+GitHub Release asset. For NeoForge 1.21.1 the pattern above matches
+`serverenhancedmod-neoforge-1.21.1-1.0.4.jar`. The `{tag}` placeholder
+would include the leading `v`, so the pattern uses `*` for the mod version.
+The separate `git` source reads a root `packspec.json` on `main` or
+`master` to import a group of mods. This JAR repository needs no such file.
+
+## Build and release
+
+Use JDK 21. For a local build, pass the mod version **without** `v`.
+
+```sh
+./gradlew build -Pminecraft_version=1.21.1 -Pmod_version=1.0.4
+```
+
+To publish, push a new **`vX.Y.Z`** tag on the commit to release. For example,
+
+```sh
+git tag v1.0.4
+git push origin v1.0.4
+```
+
+Only a tag push triggers publication. A bare `1.0.4` tag does not trigger
+the workflow. GitHub Actions strips `v` before calling Gradle, so there is
+no need to edit `gradle.properties` for a release.
+
+| Field | Example |
+| --- | --- |
+| Git tag, GitHub Release tag and mcmod `source.tag` | `v1.0.4` |
+| Gradle `mod_version` and embedded NeoForge mod version | `1.0.4` |
+| Minecraft 1.21 asset | `serverenhancedmod-neoforge-1.21-1.0.4.jar` |
+| Minecraft 1.21.1 asset | `serverenhancedmod-neoforge-1.21.1-1.0.4.jar` |
+
+The default local Minecraft target is 1.21. For a new target, add its
+NeoForge version in `gradle.properties` and its Minecraft version in
+`.github/workflows/build.yml`. Each JAR declares its exact target.

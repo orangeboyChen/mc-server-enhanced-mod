@@ -8,6 +8,7 @@ on:
   workflow_call:
     inputs:
       mod-version:
+        description: "Mod version without the v prefix, for example 1.0.4"
         required: true
         type: string
 
@@ -37,6 +38,7 @@ jobs:
           jar="build/libs/serverenhancedmod-neoforge-$MC-$VERSION.jar"
           unzip -tqq "$jar"
           unzip -p "$jar" META-INF/neoforge.mods.toml > "$RUNNER_TEMP/mod.toml"
+          grep -F "version=\"$VERSION\"" "$RUNNER_TEMP/mod.toml"
           grep -F "versionRange=\"[$MC]\"" "$RUNNER_TEMP/mod.toml"
       - uses: actions/upload-artifact@v4
         with:
