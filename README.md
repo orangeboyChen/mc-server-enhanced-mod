@@ -10,6 +10,12 @@ Exposes server metrics via an HTTP endpoint (`/metrics`) in Prometheus format fo
 - Configurable port (default: `9225`, set to `0` to disable)
 - Zero external dependencies — uses plain Java sockets
 
+The same HTTP server serves `GET /players` with the current online player
+count and account names. A successful response looks like
+`{"count":2,"players":["Alice","Bob"]}`. An empty server returns
+`{"count":0,"players":[]}`. The endpoint returns HTTP 503 when the server
+cannot provide a snapshot.
+
 ### Player Death Notification
 Sends a webhook notification (HTTP POST with JSON body) when a player dies, including the death message.
 

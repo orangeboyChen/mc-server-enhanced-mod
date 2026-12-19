@@ -1,11 +1,15 @@
 package com.nowcent.mc.component.prometheus
 
 import com.mojang.logging.LogUtils
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import net.minecraft.server.MinecraftServer
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.TimeUnit
 
 /**
  * @author orangeboyChen
@@ -17,6 +21,7 @@ object PrometheusMetricsServer {
     private val logger = LogUtils.getLogger()
     private var serverSocket: ServerSocket? = null
     private var serverThread: Thread? = null
+    @Volatile
     private var minecraftServer: MinecraftServer? = null
     @Volatile
     private var running = false
@@ -68,21 +73,22 @@ object PrometheusMetricsServer {
 
                     val output = socket.getOutputStream()
 
-                    if (requestLine.startsWith("GET /metrics")) {
-                        val body = buildString { appendLogisticsMetrics() }
-                        val bodyBytes = body.toByteArray(Charsets.UTF_8)
-                        val response = buildString {
-                            append("HTTP/1.1 200 OK\r\n")
-                            append("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n")
-                            append("Content-Length: ${bodyBytes.size}\r\n")
-                            append("Connection: close\r\n")
-                            append("\r\n")
+                    when {
+                        requestLine.startsWith("GET /metrics") -> output.respond(
+                            "200 OK",
+                            buildString { appendLogisticsMetrics() },
+                            "text/plain; version=0.0.4; charset=utf-8"
+                        )
+                        requestLine.substringBeforeLast(' ').substringBefore('?') == "GET /players" -> {
+                            val players = getOnlinePlayers()
+                            if (players == null) {
+                                output.respond("503 Service Unavailable")
+                            } else {
+                                val body = Json.encodeToString(OnlinePlayers(players.size, players))
+                                output.respond("200 OK", body, "application/json")
+                            }
                         }
-                        output.write(response.toByteArray(Charsets.UTF_8))
-                        output.write(bodyBytes)
-                    } else {
-                        val response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        output.write(response.toByteArray(Charsets.UTF_8))
+                        else -> output.respond("404 Not Found")
                     }
                     output.flush()
                 } catch (e: Exception) {
@@ -93,6 +99,37 @@ object PrometheusMetricsServer {
             isDaemon = true
             start()
         }
+    }
+
+    @Serializable
+    private data class OnlinePlayers(val count: Int, val players: List<String>)
+
+    private fun getOnlinePlayers(): List<String>? {
+        val server = minecraftServer ?: return null
+        val snapshot = server.submit<List<String>> {
+            server.playerList.players.map { it.gameProfile.name }
+        }
+        return try {
+            snapshot.get(1, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (e: Exception) {
+            logger.debug("[PrometheusMetrics] Could not read online players", e)
+            null
+        }
+    }
+
+    private fun OutputStream.respond(status: String, body: String = "", contentType: String? = null) {
+        val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        val headers = buildString {
+            append("HTTP/1.1 $status\r\n")
+            if (contentType != null) append("Content-Type: $contentType\r\n")
+            append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        write(headers.toByteArray(Charsets.UTF_8))
+        write(bodyBytes)
     }
 
     private fun StringBuilder.appendLogisticsMetrics() {
