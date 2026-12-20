@@ -6,7 +6,6 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.level.saveddata.SavedData
-import java.util.Locale
 import java.util.UUID
 
 internal enum class TaskStatus(val label: String) {
@@ -29,6 +28,8 @@ internal data class TaskGroup(val id: Int, val title: String)
 
 internal class TaskBoardException(message: String) : IllegalArgumentException(message)
 
+internal class TaskBoardConflict(message: String) : IllegalStateException(message)
+
 internal class TaskBoard private constructor(
     private var nextId: Int = 1,
     private val tasks: MutableMap<Int, BoardTask> = mutableMapOf(),
@@ -36,9 +37,15 @@ internal class TaskBoard private constructor(
     private var nextGroupId: Int = 1,
     private val groups: MutableMap<Int, TaskGroup> = mutableMapOf()
 ) : SavedData() {
+    private val childrenByParent = mutableMapOf<Int, MutableSet<Int>>()
+
+    init {
+        tasks.values.forEach(::indexChild)
+    }
+
     fun task(id: Int): BoardTask = tasks[id] ?: throw TaskBoardException("找不到任务 #$id。")
 
-    fun children(id: Int): List<BoardTask> = tasks.values.filter { it.parentId == id }.sortedBy { it.id }
+    fun children(id: Int): List<BoardTask> = childIds(id).sorted().map(tasks::getValue)
 
     fun list(assignee: UUID? = null): List<BoardTask> =
         tasks.values.filter { if (assignee == null) it.parentId == null else assignee in it.assignees }
@@ -47,11 +54,11 @@ internal class TaskBoard private constructor(
     fun openTasks(assignee: UUID): List<BoardTask> = list(assignee).filter { status(it) != TaskStatus.DONE }
 
     fun status(task: BoardTask): TaskStatus {
-        val children = children(task.id)
+        val children = childIds(task.id)
         return when {
             children.isEmpty() -> task.status
-            children.all { it.status == TaskStatus.DONE } -> TaskStatus.DONE
-            children.any { it.status != TaskStatus.TODO } -> TaskStatus.IN_PROGRESS
+            children.all { tasks.getValue(it).status == TaskStatus.DONE } -> TaskStatus.DONE
+            children.any { tasks.getValue(it).status != TaskStatus.TODO } -> TaskStatus.IN_PROGRESS
             else -> TaskStatus.TODO
         }
     }
@@ -67,21 +74,23 @@ internal class TaskBoard private constructor(
         if (parent != null && groupId != null) throw TaskBoardException("子任务跟随主任务所在的任务组。")
         groupId?.let(::group)
         val cleanTitle = taskTitle(title)
+        val cleanDescription = storedText(description, "任务说明")
         if (nextId == Int.MAX_VALUE) throw TaskBoardException("任务编号已用尽。")
         if (parent != null && parent.status != TaskStatus.TODO) update(parent.copy(status = TaskStatus.TODO))
-        return update(BoardTask(nextId++, cleanTitle, parentId, description.trim(), groupId = groupId))
+        return update(BoardTask(nextId++, cleanTitle, parentId, cleanDescription, groupId = groupId))
     }
 
     fun edit(id: Int, title: String, description: String, groupId: Int?): BoardTask {
         val task = task(id)
         if (task.parentId != null && groupId != null) throw TaskBoardException("子任务跟随主任务所在的任务组。")
         groupId?.let(::group)
-        return update(task.copy(title = taskTitle(title), description = description.trim(), groupId = groupId))
+        return update(task.copy(title = taskTitle(title), description = storedText(description, "任务说明"), groupId = groupId))
     }
 
     fun rename(id: Int, title: String): BoardTask = update(task(id).copy(title = taskTitle(title)))
 
-    fun describe(id: Int, description: String): BoardTask = update(task(id).copy(description = description.trim()))
+    fun describe(id: Int, description: String): BoardTask =
+        update(task(id).copy(description = storedText(description, "任务说明")))
 
     fun assign(id: Int, players: Set<UUID>): BoardTask {
         val task = task(id)
@@ -98,7 +107,7 @@ internal class TaskBoard private constructor(
         if (!isAdmin && (actor !in task.assignees || status == TaskStatus.TODO)) {
             throw TaskBoardException("只有任务负责人或管理员可以更新任务进度，重开需要管理员权限。")
         }
-        if (children(id).isNotEmpty()) {
+        if (childIds(id).isNotEmpty()) {
             throw TaskBoardException("任务 #$id 的进度由子任务决定，请更新对应的子任务。")
         }
         if (status == task.status) return task
@@ -108,16 +117,13 @@ internal class TaskBoard private constructor(
         return update(task.copy(status = status))
     }
 
-    fun delete(id: Int, recursive: Boolean): Int {
-        val task = task(id)
-        val children = children(id)
+    fun delete(id: Int, recursive: Boolean, expectedTaskIds: Set<Int>? = null): Int {
+        task(id)
+        val children = childIds(id)
         if (!recursive && children.isNotEmpty()) {
             throw TaskBoardException("任务 #$id 有 ${children.size} 个子任务。整组删除请用 /task delete $id recursive。")
         }
-        tasks.remove(task.id)
-        children.forEach { tasks.remove(it.id) }
-        setDirty()
-        return 1 + children.size
+        return removeTasks(children + id, expectedTaskIds)
     }
 
     fun group(id: Int): TaskGroup = groups[id] ?: throw TaskBoardException("找不到任务组 #$id。")
@@ -127,7 +133,7 @@ internal class TaskBoard private constructor(
     fun groupTasks(id: Int): List<BoardTask> = list().filter { it.groupId == id }
 
     fun createGroup(title: String): TaskGroup {
-        val cleanTitle = title.trim().ifEmpty { throw TaskBoardException("任务组名称不能为空。") }
+        val cleanTitle = requiredText(title, "任务组名称")
         if (nextGroupId == Int.MAX_VALUE) throw TaskBoardException("任务组编号已用尽。")
         val group = TaskGroup(nextGroupId++, cleanTitle)
         groups[group.id] = group
@@ -136,7 +142,7 @@ internal class TaskBoard private constructor(
     }
 
     fun renameGroup(id: Int, title: String): TaskGroup {
-        val group = group(id).copy(title = title.trim().ifEmpty { throw TaskBoardException("任务组名称不能为空。") })
+        val group = group(id).copy(title = requiredText(title, "任务组名称"))
         if (groups.put(id, group) != group) setDirty()
         return group
     }
@@ -148,21 +154,25 @@ internal class TaskBoard private constructor(
         return update(task.copy(groupId = groupId))
     }
 
-    fun deleteGroup(id: Int, recursive: Boolean): Int {
+    fun deleteGroup(id: Int, recursive: Boolean, expectedTaskIds: Set<Int>? = null): Int {
         group(id)
-        val roots = groupTasks(id).mapTo(mutableSetOf()) { it.id }
+        val roots = tasks.values.filter { it.groupId == id }.mapTo(mutableSetOf()) { it.id }
         if (!recursive && roots.isNotEmpty()) {
             throw TaskBoardException("任务组 #$id 有 ${roots.size} 项主任务。整组删除请用 /task group delete $id recursive。")
         }
-        val before = tasks.size
-        tasks.values.removeIf { it.id in roots || it.parentId in roots }
+        val ids = roots.flatMapTo(roots.toMutableSet(), ::childIds)
+        val deleted = removeTasks(ids, expectedTaskIds)
         groups.remove(id)
         setDirty()
-        return before - tasks.size
+        return deleted
     }
 
-    fun playerId(name: String): UUID? =
-        playerNames.entries.firstOrNull { it.value.equals(name, ignoreCase = true) }?.key
+    fun playerId(name: String): UUID? {
+        playerNames.entries.firstOrNull { it.value == name }?.let { return it.key }
+        val matches = playerNames.entries.filter { it.value.equals(name, ignoreCase = true) }
+        if (matches.size > 1) throw TaskBoardException("玩家名 $name 有多个匹配，请按原样输入大小写。")
+        return matches.singleOrNull()?.key
+    }
 
     fun playerName(id: UUID): String = playerNames[id] ?: id.toString()
 
@@ -172,26 +182,64 @@ internal class TaskBoard private constructor(
 
     fun recordLogin(id: UUID, name: String) {
         if (playerNames[id] == name) return
-        playerId(name)?.let(playerNames::remove)
+        playerNames.entries.removeIf { it.value == name }
         playerNames[id] = name
         setDirty()
     }
 
     fun importPlayerNames(profiles: Map<UUID, String>) {
-        val uniqueNames = profiles.entries.groupBy { it.value.lowercase(Locale.ROOT) }
+        val uniqueNames = profiles.entries.groupBy { it.value }
         for (entries in uniqueNames.values) {
             val (id, name) = entries.singleOrNull() ?: continue
-            if (id !in playerNames && playerId(name) == null) recordLogin(id, name)
+            if (id !in playerNames && name !in playerNames.values) recordLogin(id, name)
         }
     }
 
     private fun update(task: BoardTask): BoardTask {
-        if (tasks.put(task.id, task) != task) setDirty()
+        val previous = tasks.put(task.id, task)
+        if (previous == null) indexChild(task)
+        if (previous != task) setDirty()
         return task
     }
 
-    private fun taskTitle(title: String): String =
-        title.trim().ifEmpty { throw TaskBoardException("任务标题不能为空。") }
+    private fun indexChild(task: BoardTask) {
+        task.parentId?.let { childrenByParent.getOrPut(it, ::mutableSetOf).add(task.id) }
+    }
+
+    private fun childIds(id: Int): Set<Int> = childrenByParent[id].orEmpty()
+
+    private fun removeTasks(ids: Set<Int>, expectedTaskIds: Set<Int>?): Int {
+        if (expectedTaskIds != null && ids != expectedTaskIds) {
+            throw TaskBoardConflict("删除范围已变化，请刷新任务板后重试。")
+        }
+        for (id in ids) {
+            val parentId = tasks.remove(id)?.parentId ?: continue
+            val siblings = childrenByParent.getValue(parentId)
+            siblings.remove(id)
+            if (siblings.isEmpty()) childrenByParent.remove(parentId)
+        }
+        if (ids.isNotEmpty()) setDirty()
+        return ids.size
+    }
+
+    private fun taskTitle(title: String): String = requiredText(title, "任务标题")
+
+    private fun requiredText(value: String, label: String): String =
+        storedText(value, label).ifEmpty { throw TaskBoardException("${label}不能为空。") }
+
+    private fun storedText(value: String, label: String): String {
+        val trimmed = value.trim()
+        // NBT writes Java's modified UTF-8. A supplementary character takes six bytes.
+        val bytes = trimmed.sumOf { char ->
+            when (char.code) {
+                in 1..0x7f -> 1L
+                in 0..0x7ff -> 2L
+                else -> 3L
+            }
+        }
+        if (bytes > 0xffff) throw TaskBoardException("${label}超过 Minecraft 存档的文本长度上限，请缩短后重试。")
+        return trimmed
+    }
 
     override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag {
         tag.putInt("nextId", nextId)

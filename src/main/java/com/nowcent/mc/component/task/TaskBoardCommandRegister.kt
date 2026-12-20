@@ -55,7 +55,7 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
                 }))
                 .then(literal("player").then(targets("player", false).executes { context ->
                     run(context) {
-                        val player = TaskTargets.resolveName(context.text("player").trim(), context.source, this)
+                        val player = TaskTargets.resolveName(context.text("player").trim(), this)
                         context.reply(TaskReminders.player(context.source.server, this, player))
                     }
                 })))

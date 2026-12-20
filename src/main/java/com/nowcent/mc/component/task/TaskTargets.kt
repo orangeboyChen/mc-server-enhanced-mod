@@ -32,7 +32,7 @@ internal object TaskTargets {
                 selected.mapTo(targets) { it.uuid }
             } else {
                 val name = readName(reader)
-                targets.add(resolveName(name, source, board))
+                targets.add(resolveName(name, board))
             }
             reader.skipWhitespace()
         }
@@ -40,10 +40,9 @@ internal object TaskTargets {
         return targets
     }
 
-    fun resolveName(input: String, source: CommandSourceStack, board: TaskBoard): UUID {
+    fun resolveName(input: String, board: TaskBoard): UUID {
         val name = input.removePrefix("@")
-        val online = source.server.playerList.getPlayerByName(name)
-        return online?.uuid ?: board.playerId(name)
+        return board.playerId(name)
             ?: throw TaskBoardException("找不到玩家 $input。请确认名字，或让该玩家先上线一次。")
     }
 

@@ -111,7 +111,7 @@ from `gradle.properties`. To upgrade, update `minecraft_version`, `neo_version`
 and the matching `parchment_mappings_version`, then verify the mod against
 the new API.
 
-Use JDK 21 and Node.js 22 or newer. Gradle installs the pinned TypeScript compiler and packages the compiled task board in the JAR. For a local build, pass the mod version **without** `v`.
+Use JDK 21 and the Bun version pinned in `package.json`. Gradle uses Bun to install dependencies, run the TypeScript checks, and bundle the task board into the JAR. The headless Minecraft client tests also run as TypeScript on Bun. For a local build, pass the mod version **without** `v`.
 
 ```sh
 ./gradlew build -Pmod_version=1.0.4

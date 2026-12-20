@@ -36,7 +36,7 @@ type TaskOperation =
 type Action =
   | { type: 'saveTask'; id: number | null; parentId: number | null; groupId: number | null; title: string; description: string }
   | { type: 'saveGroup'; id: number | null; title: string }
-  | { type: 'deleteTask' | 'deleteGroup'; id: number; recursive: boolean }
+  | { type: 'deleteTask' | 'deleteGroup'; id: number; recursive: boolean; expectedTaskIds: number[] }
   | { type: 'assign'; id: number; targets: string }
   | { type: 'remindPlayer'; targets: string }
   | (TaskOperation & { id: number });
@@ -54,6 +54,8 @@ const taskForm = byId<HTMLFormElement>('task-form');
 const groupForm = byId<HTMLFormElement>('group-form');
 const assignForm = byId<HTMLFormElement>('assign-form');
 let data: Snapshot = { tasks: [], groups: [], players: [], message: null };
+const childrenByParent = new Map<number, Task[]>();
+const groupsById = new Map<number, TaskGroup>();
 let selectedGroup: number | null = null;
 let editingTask: number | null = null;
 let editingGroup: number | null = null;
@@ -83,6 +85,8 @@ function notice(container: HTMLElement, message: string, error = false) {
 async function request(action?: Action, container = boardMessage, onSuccess = () => {}) {
   if (busy) return;
   busy = true;
+  const controls = document.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+  controls.forEach((control) => { control.disabled = true; });
   notice(container, '');
   try {
     const response = await fetch('/tasks/api', action ? {
@@ -93,8 +97,8 @@ async function request(action?: Action, container = boardMessage, onSuccess = ()
     const result: Snapshot | { error: string } = await response.json();
     if ('error' in result) throw new Error(result.error);
     if (!response.ok) throw new Error('无法完成操作。');
-    data = result;
-    if (selectedGroup && !data.groups.some((group) => group.id === selectedGroup)) selectedGroup = null;
+    updateSnapshot(result);
+    if (selectedGroup && !groupById(selectedGroup)) selectedGroup = null;
     onSuccess();
     renderBoard();
     notice(container.closest('dialog')?.open === false ? boardMessage : container, data.message || '');
@@ -102,7 +106,21 @@ async function request(action?: Action, container = boardMessage, onSuccess = ()
     notice(container, error instanceof Error ? error.message : '无法连接任务服务。', true);
   } finally {
     busy = false;
+    controls.forEach((control) => { control.disabled = false; });
   }
+}
+
+function updateSnapshot(snapshot: Snapshot) {
+  data = snapshot;
+  childrenByParent.clear();
+  groupsById.clear();
+  for (const task of snapshot.tasks) {
+    if (task.parentId === null) continue;
+    const children = childrenByParent.get(task.parentId);
+    if (children) children.push(task);
+    else childrenByParent.set(task.parentId, [task]);
+  }
+  for (const group of snapshot.groups) groupsById.set(group.id, group);
 }
 
 function taskById(id: number | null | undefined) {
@@ -110,11 +128,11 @@ function taskById(id: number | null | undefined) {
 }
 
 function childrenOf(id: number) {
-  return data.tasks.filter((task) => task.parentId === id);
+  return childrenByParent.get(id) ?? [];
 }
 
 function groupById(id: number | null) {
-  return data.groups.find((group) => group.id === id);
+  return id === null ? undefined : groupsById.get(id);
 }
 
 function assigneeNames(task: Task) {
@@ -227,8 +245,10 @@ function renderTaskActions() {
   }
   if (!task.parentId) actions.push(button('新增子任务', () => openTask(null, task.id)));
   if (task.assignees.length && task.status !== 'DONE') actions.push(button('催办负责人', () => update({ type: 'remindTask' })));
-  actions.push(button(children.length ? '连同子任务删除' : '删除任务', () =>
-    request({ type: 'deleteTask', id: task.id, recursive: Boolean(children.length) }, state, () => taskDialog.close()), 'danger'));
+  actions.push(button(children.length ? '连同子任务删除' : '删除任务', () => {
+    const expectedTaskIds = [task.id, ...children.map((child) => child.id)];
+    request({ type: 'deleteTask', id: task.id, recursive: Boolean(children.length), expectedTaskIds }, state, () => taskDialog.close());
+  }, 'danger'));
   byId('task-actions').replaceChildren(...actions);
 }
 
@@ -242,9 +262,13 @@ function openGroup(id: number | null = null) {
   notice(state, '');
   actions.hidden = !group;
   if (group) {
-    const hasTasks = data.tasks.some((task) => task.groupId === group.id);
+    const roots = data.tasks.filter((task) => task.groupId === group.id);
+    const hasTasks = roots.length > 0;
     actions.replaceChildren(button(hasTasks ? '连同组内任务删除' : '删除任务组', () =>
-      request({ type: 'deleteGroup', id: group.id, recursive: hasTasks }, state, () => groupDialog.close()), 'danger'));
+      request({
+        type: 'deleteGroup', id: group.id, recursive: hasTasks,
+        expectedTaskIds: roots.flatMap((task) => [task.id, ...childrenOf(task.id).map((child) => child.id)]),
+      }, state, () => groupDialog.close()), 'danger'));
   }
   groupDialog.showModal();
 }
@@ -280,6 +304,11 @@ byId('player-reminder').addEventListener('submit', (event) => {
 
 for (const close of document.querySelectorAll('[data-close]')) {
   close.addEventListener('click', () => close.closest('dialog')?.close());
+}
+for (const dialog of [taskDialog, groupDialog]) {
+  dialog.addEventListener('cancel', (event) => {
+    if (busy) event.preventDefault();
+  });
 }
 byId('refresh').addEventListener('click', () => request());
 byId('new-task').addEventListener('click', () => openTask());

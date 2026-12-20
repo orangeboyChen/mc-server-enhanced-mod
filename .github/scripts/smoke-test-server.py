@@ -65,7 +65,7 @@ def wait_for_empty_player_list():
 def verify_player_and_webhook(minecraft_version, webhook):
     verify_http_routes()
     subprocess.run(
-        ["node", str(Path(__file__).with_name("join-server.cjs")), minecraft_version, USERNAME, MOD_HTTP],
+        ["bun", str(Path(__file__).with_name("join-server.ts")), minecraft_version, USERNAME, MOD_HTTP],
         check=True,
         timeout=75,
     )
@@ -111,7 +111,7 @@ def start_server(server_dir, minecraft_version, webhook, world_name):
 
 def verify_task_board(minecraft_version, phase):
     subprocess.run(
-        ["node", str(Path(__file__).with_name("task-board.cjs")), minecraft_version, TASK_ADMIN, MOD_HTTP, phase],
+        ["bun", str(Path(__file__).with_name("task-board.ts")), minecraft_version, TASK_ADMIN, MOD_HTTP, phase],
         check=True,
         timeout=100,
     )

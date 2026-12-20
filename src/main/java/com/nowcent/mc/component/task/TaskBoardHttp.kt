@@ -60,6 +60,7 @@ internal object TaskBoardHttp {
             HttpResponse(200, json.encodeToString(result), JSON_TYPE)
         } catch (exception: ExecutionException) {
             when (val cause = exception.cause) {
+                is TaskBoardConflict -> error(409, cause.message.orEmpty())
                 is TaskBoardException, is CommandSyntaxException -> error(400, cause.message.orEmpty())
                 else -> {
                     logger.error("Task board HTTP request failed", cause)
@@ -108,11 +109,17 @@ internal object TaskBoardHttp {
                 board.setStatus(id(), status, null, true)
                 "任务 #${id()} ${status.label}。"
             }
-            "deleteTask" -> "已删除 ${board.delete(id(), action.recursive)} 项任务。"
-            "deleteGroup" -> "已删除任务组 #${id()} 和 ${board.deleteGroup(id(), action.recursive)} 项任务。"
+            "deleteTask" -> {
+                val count = board.delete(id(), action.recursive, action.expectedTaskIds)
+                "已删除 $count 项任务。"
+            }
+            "deleteGroup" -> {
+                val count = board.deleteGroup(id(), action.recursive, action.expectedTaskIds)
+                "已删除任务组 #${id()} 和 $count 项任务。"
+            }
             "remindTask" -> TaskReminders.task(server, board, id())
             "remindPlayer" -> {
-                val player = TaskTargets.resolveName(action.targets.trim(), server.createCommandSourceStack(), board)
+                val player = TaskTargets.resolveName(action.targets.trim(), board)
                 TaskReminders.player(server, board, player)
             }
             else -> throw TaskBoardException("未知的任务操作。")
@@ -146,7 +153,8 @@ internal object TaskBoardHttp {
         val targets: String = "",
         val assigneeId: String? = null,
         val status: String? = null,
-        val recursive: Boolean = false
+        val recursive: Boolean = false,
+        val expectedTaskIds: Set<Int>? = null
     )
 
     @Serializable private data class Group(val id: Int, val title: String)

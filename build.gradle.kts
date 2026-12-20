@@ -122,23 +122,27 @@ val generateModMetadata by tasks.registering(ProcessResources::class) {
 sourceSets.main.get().resources.srcDir(generateModMetadata)
 neoForge.ideSyncTask(generateModMetadata)
 
-val taskBoardWeb = layout.projectDirectory.dir("web")
 val taskBoardWebOutput = layout.buildDirectory.dir("generated/taskboard")
-val npmExecutable = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
 
-val installTaskBoardWebDependencies by tasks.registering(Exec::class) {
-    workingDir(taskBoardWeb)
-    inputs.files(taskBoardWeb.file("package.json"), taskBoardWeb.file("package-lock.json"))
-    outputs.dir(taskBoardWeb.dir("node_modules"))
-    commandLine(npmExecutable, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+val installTypeScriptDependencies by tasks.registering(Exec::class) {
+    inputs.files("package.json", "bun.lock")
+    outputs.dir("node_modules")
+    commandLine("bun", "install", "--frozen-lockfile", "--ignore-scripts")
+}
+
+val checkTypeScript by tasks.registering(Exec::class) {
+    dependsOn(installTypeScriptDependencies)
+    commandLine("bun", "run", "--bun", "typecheck")
 }
 
 val compileTaskBoardWeb by tasks.registering(Exec::class) {
-    dependsOn(installTaskBoardWebDependencies)
-    workingDir(taskBoardWeb)
-    inputs.files(taskBoardWeb.file("board.ts"), taskBoardWeb.file("tsconfig.json"), taskBoardWeb.file("package-lock.json"))
+    dependsOn(checkTypeScript)
+    inputs.files("web/board.ts", "web/tsconfig.json", "bun.lock")
     outputs.dir(taskBoardWebOutput)
-    commandLine("node", "node_modules/typescript/bin/tsc", "--outDir", taskBoardWebOutput.get().asFile.absolutePath)
+    commandLine(
+        "bun", "build", "web/board.ts", "--target", "browser", "--format", "iife",
+        "--outdir", taskBoardWebOutput.get().asFile.absolutePath
+    )
 }
 
 tasks.processResources {
