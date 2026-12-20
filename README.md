@@ -28,7 +28,7 @@ Open `http://<server>:9225/tasks` on your LAN to create and edit tasks and group
 
 In game, `/task` and `/task list` show a tree of groups, main tasks, and subtasks in vanilla chat. Click a group to open its tree or click a task number to open its details. `/task mine` shows your assigned tasks in the same tree, with parent tasks kept for context. Use the open, done, and all filters or the page links in chat. Players can see all tasks and update tasks assigned to them. Management commands require OP level 2 and also work in the server console.
 
-Chat rows use `[ ]` for to-do, `[-]` for in progress, and `[x]` for completed. Long titles are shortened in the tree. A shared task shows its first assignee and the number of additional assignees. The task details show the full title and assignee list.
+Chat rows use `[ ]` for to-do and `[x]` for completed. Long titles are shortened in the tree. A shared task shows its first assignee and the number of additional assignees. The task details show the full title and assignee list.
 
 ```text
 /task group create Base construction
@@ -44,7 +44,7 @@ Chat rows use `[ ]` for to-do, `[-]` for in progress, and `[x]` for completed. L
 ```
 
 - Groups organize main tasks. Use `/task group rename <group id> <title>` to rename a group and `/task group ungroup <task id>` to move a task out of its group.
-- Start or finish a task with no subtasks using `/task start <id>` or `/task done <id>`. Any assignee can finish a shared task. Administrators can reopen it with `/task reopen <id>`. A task with subtasks becomes complete when its last unfinished subtask is done. If its last subtask is deleted, the main task returns to the to-do state.
+- Finish a task with no subtasks using `/task done <id>`. Any assignee can finish a shared task. Administrators can reopen it with `/task reopen <id>`. A task with subtasks becomes complete when its last unfinished subtask is done. If its last subtask is deleted, the main task returns to the to-do state.
 - Use `/task rename <id> <title>` and `/task describe <id> set <description>` to edit a task. Delete with `/task delete <id>`, or use `/task delete <id> recursive` to include its subtasks. To include all tasks when deleting a group, use `/task group delete <group id> recursive`.
 - `assign` adds assignees and deduplicates by player UUID. Plain names and `@names` can match known offline players. Vanilla selectors match online players. `/task unassign <id>` with no targets clears the assignee list.
 - Players with open assignments receive a private summary on login. Administrators can send an immediate reminder by task or by player while the recipient is online. Tasks and groups persist in the world save across a server restart.

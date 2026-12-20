@@ -39,7 +39,6 @@ internal object TaskMessages {
         val status = board.status(task)
         val (marker, color) = when (status) {
             TaskStatus.TODO -> "[ ]" to ChatFormatting.GRAY
-            TaskStatus.IN_PROGRESS -> "[-]" to ChatFormatting.GOLD
             TaskStatus.DONE -> "[x]" to ChatFormatting.GREEN
         }
         val taskId = "[#${task.id}] "

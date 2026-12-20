@@ -1,4 +1,4 @@
-type Status = 'TODO' | 'IN_PROGRESS' | 'DONE';
+type Status = 'TODO' | 'DONE';
 
 interface Player {
   id: string;
@@ -46,7 +46,7 @@ const input = (id: string) => byId<HTMLInputElement>(id);
 const field = <T extends HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement = HTMLInputElement>(
   form: HTMLFormElement, name: string,
 ) => form.elements.namedItem(name) as T;
-const labels = { TODO: '待办', IN_PROGRESS: '进行中', DONE: '已完成' };
+const labels = { TODO: '待办', DONE: '已完成' };
 const boardMessage = byId('board-message');
 const taskDialog = byId<HTMLDialogElement>('task-dialog');
 const groupDialog = byId<HTMLDialogElement>('group-dialog');
@@ -237,7 +237,6 @@ function renderTaskActions() {
   byId('assignees').replaceChildren(...(people.length ? people : [element('span', '未分配', 'muted')]));
   const actions = [];
   if (!children.length) {
-    if (task.status === 'TODO') actions.push(button('开始任务', () => update({ type: 'status', status: 'IN_PROGRESS' })));
     if (task.status === 'DONE') actions.push(button('重开任务', () => update({ type: 'status', status: 'TODO' })));
     else actions.push(button('完成任务', () => update({ type: 'status', status: 'DONE' })));
   } else {

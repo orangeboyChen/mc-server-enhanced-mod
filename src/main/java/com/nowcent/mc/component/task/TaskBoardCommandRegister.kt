@@ -22,8 +22,7 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
             .then(literal("show").then(paged(number("id")) { context, page ->
                 run(context) { context.reply(TaskBoardViews.detail(this, task(context.number("id")), page)) }
             }))
-            .then(changeStatus("start", TaskStatus.IN_PROGRESS))
-            .then(changeStatus("done", TaskStatus.DONE))
+            .then(literal("done").then(number("id").executes { changeStatus(it, TaskStatus.DONE) }))
             .then(admin("reopen").then(number("id").executes { changeStatus(it, TaskStatus.TODO) }))
             .then(admin("create").then(text("title").executes { context ->
                 run(context) { context.saved("已创建", create(context.text("title"))) }
@@ -96,9 +95,6 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
         val command = if (mine) "/task mine" else "/task list"
         context.reply(TaskBoardViews.tree(this, list(), title, command, filter, page, assignee))
     }
-
-    private fun changeStatus(name: String, status: TaskStatus): LiteralArgumentBuilder<Source> =
-        literal(name).then(number("id").executes { changeStatus(it, status) })
 
     private fun changeStatus(context: Context, status: TaskStatus): Int = run(context) {
         val task = setStatus(context.number("id"), status, context.source.player?.uuid, context.source.hasPermission(2))

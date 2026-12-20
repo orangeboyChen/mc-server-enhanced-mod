@@ -10,7 +10,6 @@ import java.util.UUID
 
 internal enum class TaskStatus(val label: String) {
     TODO("待办"),
-    IN_PROGRESS("进行中"),
     DONE("已完成")
 }
 
@@ -55,12 +54,8 @@ internal class TaskBoard private constructor(
 
     fun status(task: BoardTask): TaskStatus {
         val children = childIds(task.id)
-        return when {
-            children.isEmpty() -> task.status
-            children.all { tasks.getValue(it).status == TaskStatus.DONE } -> TaskStatus.DONE
-            children.any { tasks.getValue(it).status != TaskStatus.TODO } -> TaskStatus.IN_PROGRESS
-            else -> TaskStatus.TODO
-        }
+        if (children.isEmpty()) return task.status
+        return if (children.all { tasks.getValue(it).status == TaskStatus.DONE }) TaskStatus.DONE else TaskStatus.TODO
     }
 
     fun create(
@@ -111,9 +106,6 @@ internal class TaskBoard private constructor(
             throw TaskBoardException("任务 #$id 的进度由子任务决定，请更新对应的子任务。")
         }
         if (status == task.status) return task
-        if (task.status == TaskStatus.DONE && status != TaskStatus.TODO) {
-            throw TaskBoardException("任务已完成，请先由管理员重开。")
-        }
         return update(task.copy(status = status))
     }
 
