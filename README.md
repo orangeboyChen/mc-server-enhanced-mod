@@ -22,10 +22,35 @@ Sends a webhook notification (HTTP POST with JSON body) when a player dies, incl
 ### Location Cache
 In-game command system (`/location`) for saving, retrieving, and removing named coordinates — useful for quickly sharing points of interest among players.
 
+### Task Board
+
+Open `http://<server>:9225/tasks` on your LAN to create and edit tasks and groups, assign players, change progress, or send reminders. The page and its unauthenticated management API use the configured HTTP port.
+
+In game, use `/task list`, `/task mine`, or `/task group list`. Task numbers, group numbers, and pagination links are clickable in vanilla chat. Players can see all tasks and update tasks assigned to them. Management commands require OP level 2 and also work in the server console.
+
+```text
+/task group create Base construction
+/task create North gate
+/task group move 1 1
+/task subtask 1 Build the west wall
+/task assign 2 @Alex @Steve
+/task assign 2 @a[team=builders] Alex
+/task unassign 2 @Steve
+/task list done
+/task remind task 2
+/task remind player @Alex
+```
+
+- Groups organize main tasks. Use `/task group rename <group id> <title>` to rename a group and `/task group ungroup <task id>` to move a task out of its group.
+- Start or finish a task with no subtasks using `/task start <id>` or `/task done <id>`. Any assignee can finish a shared task. Administrators can reopen it with `/task reopen <id>`. A task with subtasks becomes complete when its last unfinished subtask is done. If its last subtask is deleted, the main task returns to the to-do state.
+- Use `/task rename <id> <title>` and `/task describe <id> set <description>` to edit a task. Delete with `/task delete <id>`, or use `/task delete <id> recursive` to include its subtasks. To include all tasks when deleting a group, use `/task group delete <group id> recursive`.
+- `assign` adds assignees and deduplicates by player UUID. Plain names and `@names` can match known offline players. Vanilla selectors match online players. `/task unassign <id>` with no targets clears the assignee list.
+- Players with open assignments receive a private summary on login. Administrators can send an immediate reminder by task or by player while the recipient is online. Tasks and groups persist in the world save across a server restart.
+
 ## Configuration
 
 On Minecraft 1.21.1, edit `config/serverenhancedmod-server.toml` in the server directory.
-The shared HTTP listener uses the existing `prometheus.port` setting for both routes.
+The shared HTTP listener uses the existing `prometheus.port` setting for metrics, the online-player API, and the task board.
 It defaults to `9225`. Set it to `0` to disable the listener.
 
 ```toml
@@ -86,7 +111,7 @@ from `gradle.properties`. To upgrade, update `minecraft_version`, `neo_version`
 and the matching `parchment_mappings_version`, then verify the mod against
 the new API.
 
-Use JDK 21. For a local build, pass the mod version **without** `v`.
+Use JDK 21 and Node.js 22 or newer. Gradle installs the pinned TypeScript compiler and packages the compiled task board in the JAR. For a local build, pass the mod version **without** `v`.
 
 ```sh
 ./gradlew build -Pmod_version=1.0.4

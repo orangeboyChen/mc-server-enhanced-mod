@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,6 +16,7 @@ from uuid import UUID
 
 
 USERNAME = "CiSmokePlayer"
+TASK_ADMIN = "CiTaskAdmin"
 MOD_HTTP = "http://127.0.0.1:19225"
 
 
@@ -86,15 +88,38 @@ def start_server(server_dir, minecraft_version, webhook, world_name):
         "view-distance=2\n"
         "simulation-distance=2\n"
     )
-    profile_id = UUID(bytes=hashlib.md5(f"OfflinePlayer:{USERNAME}".encode()).digest(), version=3)
-    (server_dir / "ops.json").write_text(json.dumps([{"uuid": str(profile_id), "name": USERNAME, "level": 4}]))
+    operators = []
+    for name in (USERNAME, TASK_ADMIN):
+        profile_id = UUID(bytes=hashlib.md5(f"OfflinePlayer:{name}".encode()).digest(), version=3)
+        operators.append({"uuid": str(profile_id), "name": name, "level": 4})
+    (server_dir / "ops.json").write_text(json.dumps(operators))
     config_dir = server_dir / "config"
     config_dir.mkdir(exist_ok=True)
     (config_dir / "serverenhancedmod-server.toml").write_text(
         f'[living-death-notification]\nurl="http://127.0.0.1:{webhook.server_port}/death"\n'
         'auth="Bearer e2e-token"\n\n[prometheus]\nport=19225\n'
     )
-    log_path = server_dir / "smoke-test.log"
+    with running_server(server_dir, "smoke-test.log") as log_path:
+        verify_player_and_webhook(minecraft_version, webhook)
+        if f"{USERNAME} joined the game" not in log_path.read_text(errors="replace"):
+            raise RuntimeError(f"NeoForge did not record {USERNAME} joining the game")
+        verify_task_board(minecraft_version, "before-restart")
+    with running_server(server_dir, "smoke-test-restart.log"):
+        verify_task_board(minecraft_version, "after-restart")
+    print("NeoForge loaded the packaged Mod, restarted with the same world, and shut down cleanly.")
+
+
+def verify_task_board(minecraft_version, phase):
+    subprocess.run(
+        ["node", str(Path(__file__).with_name("task-board.cjs")), minecraft_version, TASK_ADMIN, MOD_HTTP, phase],
+        check=True,
+        timeout=100,
+    )
+
+
+@contextmanager
+def running_server(server_dir, log_name):
+    log_path = server_dir / log_name
     with log_path.open("w") as log:
         with subprocess.Popen(
             ["bash", "run.sh", "nogui"],
@@ -107,10 +132,7 @@ def start_server(server_dir, minecraft_version, webhook, world_name):
         ) as server:
             try:
                 wait_for_startup(server, log_path)
-                verify_player_and_webhook(minecraft_version, webhook)
-                if f"{USERNAME} joined the game" not in log_path.read_text(errors="replace"):
-                    raise RuntimeError(f"NeoForge did not record {USERNAME} joining the game")
-                print(f"NeoForge confirmed {USERNAME} joined the game.")
+                yield log_path
                 server.communicate("stop\n", timeout=30)
                 if server.returncode != 0:
                     raise RuntimeError(f"NeoForge exited with code {server.returncode}")
@@ -120,7 +142,6 @@ def start_server(server_dir, minecraft_version, webhook, world_name):
                     server.wait()
                 print(log_path.read_text(errors="replace"), file=sys.stderr)
                 raise
-    print("NeoForge loaded the packaged Mod, finished startup, and shut down cleanly.")
 
 
 if __name__ == "__main__":

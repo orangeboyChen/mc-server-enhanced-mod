@@ -1,0 +1,7 @@
+{
+  "name": "server-enhanced-task-board",
+  "private": true,
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

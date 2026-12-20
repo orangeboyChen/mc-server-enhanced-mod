@@ -122,6 +122,30 @@ val generateModMetadata by tasks.registering(ProcessResources::class) {
 sourceSets.main.get().resources.srcDir(generateModMetadata)
 neoForge.ideSyncTask(generateModMetadata)
 
+val taskBoardWeb = layout.projectDirectory.dir("web")
+val taskBoardWebOutput = layout.buildDirectory.dir("generated/taskboard")
+val npmExecutable = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
+
+val installTaskBoardWebDependencies by tasks.registering(Exec::class) {
+    workingDir(taskBoardWeb)
+    inputs.files(taskBoardWeb.file("package.json"), taskBoardWeb.file("package-lock.json"))
+    outputs.dir(taskBoardWeb.dir("node_modules"))
+    commandLine(npmExecutable, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+}
+
+val compileTaskBoardWeb by tasks.registering(Exec::class) {
+    dependsOn(installTaskBoardWebDependencies)
+    workingDir(taskBoardWeb)
+    inputs.files(taskBoardWeb.file("board.ts"), taskBoardWeb.file("tsconfig.json"), taskBoardWeb.file("package-lock.json"))
+    outputs.dir(taskBoardWebOutput)
+    commandLine("node", "node_modules/typescript/bin/tsc", "--outDir", taskBoardWebOutput.get().asFile.absolutePath)
+}
+
+tasks.processResources {
+    dependsOn(compileTaskBoardWeb)
+    from(taskBoardWebOutput) { into("taskboard") }
+}
+
 publishing {
     publications {
         register<MavenPublication>("mavenJava") {

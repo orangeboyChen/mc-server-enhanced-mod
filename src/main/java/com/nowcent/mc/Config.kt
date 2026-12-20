@@ -30,7 +30,7 @@ object Config {
             livingDeathAuth = define("auth", "")
         }
         builder.into("prometheus") {
-            comment("HTTP server port for /metrics and /players. Set to 0 to disable the HTTP server.")
+            comment("HTTP server port for /metrics, /players and /tasks. Set to 0 to disable the HTTP server.")
             httpPortConfig = defineInRange("port", 9225, 0, 65535)
         }
         spec = builder.build()

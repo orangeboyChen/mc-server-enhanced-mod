@@ -1,6 +1,7 @@
 package com.nowcent.mc.component.http
 
 import com.mojang.logging.LogUtils
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -14,7 +15,11 @@ object ServerHttp {
     private var listener: HttpServer? = null
     private var executor: ExecutorService? = null
 
-    fun start(port: Int, routes: Map<String, () -> HttpResponse>) {
+    fun start(
+        port: Int,
+        routes: Map<String, () -> HttpResponse>,
+        requestRoutes: Map<String, (HttpExchange) -> HttpResponse> = emptyMap()
+    ) {
         if (port == 0) return
         val server = try {
             HttpServer.create(InetSocketAddress(port), 0)
@@ -26,12 +31,10 @@ object ServerHttp {
         server.executor = workers
         server.createContext("/") { exchange ->
             exchange.use {
-                val route = routes[exchange.requestURI.path]
-                val response = if (exchange.requestMethod == "GET" && route != null) {
-                    route()
-                } else {
-                    HttpResponse(404)
-                }
+                val path = exchange.requestURI.path
+                val route = routes[path]
+                val response = requestRoutes[path]?.invoke(exchange)
+                    ?: if (exchange.requestMethod == "GET" && route != null) route() else HttpResponse(404)
                 response.contentType?.let { exchange.responseHeaders.set("Content-Type", it) }
                 val body = response.body.toByteArray(Charsets.UTF_8)
                 exchange.sendResponseHeaders(response.status, if (body.isEmpty()) -1 else body.size.toLong())
