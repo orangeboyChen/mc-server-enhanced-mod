@@ -122,6 +122,34 @@ val generateModMetadata by tasks.registering(ProcessResources::class) {
 sourceSets.main.get().resources.srcDir(generateModMetadata)
 neoForge.ideSyncTask(generateModMetadata)
 
+val taskBoardWebOutput = layout.buildDirectory.dir("generated/taskboard")
+
+val installTypeScriptDependencies by tasks.registering(Exec::class) {
+    inputs.files("package.json", "bun.lock")
+    outputs.dir("node_modules")
+    commandLine("bun", "install", "--frozen-lockfile", "--ignore-scripts")
+}
+
+val checkTypeScript by tasks.registering(Exec::class) {
+    dependsOn(installTypeScriptDependencies)
+    commandLine("bun", "run", "--bun", "typecheck")
+}
+
+val compileTaskBoardWeb by tasks.registering(Exec::class) {
+    dependsOn(checkTypeScript)
+    inputs.files("web/board.ts", "web/tsconfig.json", "bun.lock")
+    outputs.dir(taskBoardWebOutput)
+    commandLine(
+        "bun", "build", "web/board.ts", "--target", "browser", "--format", "iife",
+        "--outdir", taskBoardWebOutput.get().asFile.absolutePath
+    )
+}
+
+tasks.processResources {
+    dependsOn(compileTaskBoardWeb)
+    from(taskBoardWebOutput) { into("taskboard") }
+}
+
 publishing {
     publications {
         register<MavenPublication>("mavenJava") {

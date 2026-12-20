@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Minecraft 任务板</title>
+  <link rel="stylesheet" href="/tasks/board.css">
+  <script src="/tasks/board.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span>Minecraft 任务板</span></div>
+    <div class="actions">
+      <button id="refresh" type="button">刷新</button>
+      <button id="new-task" class="primary" type="button">新建任务</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside aria-label="任务组">
+      <div class="section-heading"><h2>任务组</h2><button id="new-group" type="button" aria-label="新建任务组">＋</button></div>
+      <nav id="groups" aria-label="任务组筛选"></nav>
+      <form id="player-reminder" class="reminder">
+        <label for="remind-player">催办玩家</label>
+        <div class="inline"><input id="remind-player" name="targets" list="players" placeholder="玩家名" required><button type="submit">发送</button></div>
+      </form>
+    </aside>
+    <main>
+      <div class="board-heading">
+        <h1 id="heading">全服任务</h1>
+        <button id="edit-group" type="button" hidden>管理任务组</button>
+      </div>
+      <div class="filters">
+        <label>筛选状态 <select id="status-filter"><option value="ALL">全部</option><option value="OPEN">未完成</option><option value="DONE">已完成</option></select></label>
+        <input id="search" type="search" aria-label="搜索任务" placeholder="搜索标题、编号或负责人">
+      </div>
+      <p id="board-message" class="notice" role="status" hidden></p>
+      <div id="task-list" aria-label="任务列表"><p class="empty">正在读取任务…</p></div>
+    </main>
+  </div>
+  <datalist id="players"></datalist>
+
+  <dialog id="task-dialog" aria-labelledby="task-heading">
+    <div class="dialog-heading"><h2 id="task-heading">任务详情</h2><button type="button" data-close aria-label="关闭">×</button></div>
+    <div id="task-context" class="muted"></div>
+    <p class="notice" role="status" hidden></p>
+    <form id="task-form">
+      <label>标题<input name="title" required></label>
+      <label>说明<textarea name="description" rows="3"></textarea></label>
+      <label id="group-field">所在任务组<select name="groupId"></select></label>
+      <button class="primary" type="submit">保存任务</button>
+    </form>
+    <div id="existing-task" hidden>
+      <section class="editor-section">
+        <h3>负责人</h3>
+        <div id="assignees" class="people"></div>
+        <form id="assign-form">
+          <label>添加负责人<input name="targets" list="players" placeholder="@Alex @Steve 或 @a[team=build]" required></label>
+          <button type="submit">分配</button>
+        </form>
+      </section>
+      <section class="editor-section">
+        <h3>任务操作</h3>
+        <div id="task-actions" class="actions"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="group-dialog" aria-labelledby="group-heading">
+    <div class="dialog-heading"><h2 id="group-heading">任务组</h2><button type="button" data-close aria-label="关闭">×</button></div>
+    <p class="notice" role="status" hidden></p>
+    <form id="group-form">
+      <label>名称<input name="title" required></label>
+      <button class="primary" type="submit">保存任务组</button>
+    </form>
+    <div id="group-actions" class="actions editor-section" hidden></div>
+  </dialog>
+</body>
+</html>

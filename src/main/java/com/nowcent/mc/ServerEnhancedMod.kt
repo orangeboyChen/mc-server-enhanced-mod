@@ -8,6 +8,8 @@ import com.nowcent.mc.component.locationcache.logic.LocationCacheManager
 import com.nowcent.mc.component.players.OnlinePlayersEndpoint
 import com.nowcent.mc.component.prometheus.PrometheusManager
 import com.nowcent.mc.component.prometheus.PrometheusMetrics
+import com.nowcent.mc.component.task.TaskBoardEvents
+import com.nowcent.mc.component.task.TaskBoardHttp
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.ModContainer
@@ -35,6 +37,7 @@ class ServerEnhancedMod(modEventBus: IEventBus, modContainer: ModContainer) {
         NeoForge.EVENT_BUS.register(LivingDeathManager)
         NeoForge.EVENT_BUS.register(CommandRegistry)
         NeoForge.EVENT_BUS.register(PrometheusManager)
+        NeoForge.EVENT_BUS.register(TaskBoardEvents)
         modContainer.registerConfig(ModConfig.Type.SERVER, Config.spec)
     }
 
@@ -52,7 +55,8 @@ class ServerEnhancedMod(modEventBus: IEventBus, modContainer: ModContainer) {
             mapOf(
                 "/metrics" to { HttpResponse(200, PrometheusMetrics.collect(), "text/plain; version=0.0.4; charset=utf-8") },
                 "/players" to { OnlinePlayersEndpoint.get(server) }
-            )
+            ) + TaskBoardHttp.pages(),
+            TaskBoardHttp.routes(server)
         )
     }
 
