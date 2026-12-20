@@ -28,6 +28,8 @@ Open `http://<server>:9225/tasks` on your LAN to create and edit tasks and group
 
 In game, `/task` and `/task list` show a tree of groups, main tasks, and subtasks in vanilla chat. Click a group to open its tree or click a task number to open its details. `/task mine` shows your assigned tasks in the same tree, with parent tasks kept for context. Use the open, done, and all filters or the page links in chat. Players can see all tasks and update tasks assigned to them. Management commands require OP level 2 and also work in the server console.
 
+Chat rows use `[ ]` for to-do, `[-]` for in progress, and `[x]` for completed. Long titles are shortened in the tree. A shared task shows its first assignee and the number of additional assignees. The task details show the full title and assignee list.
+
 ```text
 /task group create Base construction
 /task create North gate

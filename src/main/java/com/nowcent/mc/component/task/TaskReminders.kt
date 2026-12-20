@@ -14,9 +14,8 @@ internal object TaskReminders {
         if (online.isEmpty()) throw TaskBoardException("任务 #$id 的 ${task.assignees.size} 位负责人均离线。")
         for (player in online) {
             player.sendSystemMessage(
-                Component.literal("任务催办 ").withStyle(ChatFormatting.GOLD)
-                    .append(TaskMessages.taskLink(task))
-                    .append(" ${task.title} · ${board.status(task).label}")
+                Component.literal("任务催办").withStyle(ChatFormatting.GOLD)
+                    .append("\n").append(TaskMessages.taskRow(board, task, showAssignees = false))
             )
         }
         return "任务 #$id 已催办 ${online.size} 位负责人，${task.assignees.size - online.size} 位离线。"

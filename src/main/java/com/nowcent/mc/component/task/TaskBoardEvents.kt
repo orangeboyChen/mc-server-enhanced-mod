@@ -1,10 +1,6 @@
 package com.nowcent.mc.component.task
 
 import com.mojang.logging.LogUtils
-import net.minecraft.ChatFormatting
-import net.minecraft.network.chat.ClickEvent
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.MutableComponent
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.storage.LevelResource
 import net.neoforged.neoforge.common.UsernameCache
@@ -54,25 +50,4 @@ internal object TaskBoardEvents {
             player.sendSystemMessage(TaskMessages.summary("上线提醒", board, openTasks))
         }
     }
-}
-
-internal object TaskMessages {
-    fun link(label: String, command: String): MutableComponent =
-        Component.literal(label).withStyle {
-            it.withColor(ChatFormatting.AQUA).withClickEvent(ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-        }
-
-    fun taskLink(task: BoardTask): MutableComponent = link("[#${task.id}]", "/task show ${task.id}")
-
-    fun groupLink(group: TaskGroup): MutableComponent =
-        link("[组 #${group.id}]", "/task group show ${group.id}")
-
-    fun summary(heading: String, board: TaskBoard, tasks: List<BoardTask>): Component =
-        Component.literal("$heading：你有 ${tasks.size} 项未完成任务。")
-            .apply {
-                for (task in tasks.take(5)) {
-                    append("\n").append(taskLink(task)).append(" ${task.title} · ${board.status(task).label}")
-                }
-            }
-            .append("\n").append(link("[我的任务]", "/task mine"))
 }

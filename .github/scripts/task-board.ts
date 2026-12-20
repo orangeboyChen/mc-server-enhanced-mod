@@ -77,6 +77,22 @@ function assignees(snapshot: Snapshot, id: number) {
     return findTask(snapshot, (task) => task.id === id).assignees.map(({ name }) => name).sort()
 }
 
+interface ChatCompound {
+    text?: { value: string }
+    ''?: { value: string }
+    extra?: { value: { type: 'string'; value: string[] } | { type: 'compound'; value: ChatCompound[] } }
+}
+
+function chatText(encoded: string): string {
+    const render = (data: ChatCompound): string => {
+        const text = data.text?.value ?? data['']?.value ?? ''
+        const children = data.extra?.value
+        if (!children) return text
+        return text + (children.type === 'string' ? children.value : children.value.map(render)).join('')
+    }
+    return render((JSON.parse(encoded) as { value: ChatCompound }).value)
+}
+
 async function beforeRestart() {
     const page = await fetch(`${httpUrl}/tasks`)
     assert.equal(page.status, 200)
@@ -114,15 +130,16 @@ async function beforeRestart() {
     assert.match(login, /West wall/)
     assert.match(login, /run_command/)
     assert.match(login, /\/task mine/)
-    const tree = await command(worker, '/task', '全服任务 · 未完成')
-    assert.match(tree, /Build projects.*└─ .*North gate.*   ├─ .*West wall.*   └─ .*East wall/)
+    const tree = await command(worker, '/task', '全服任务 [未完成]')
+    assert.match(chatText(tree), /Build projects\n└─ \[ \] \[#1\] North gate \[0\/2\] \[未分配\]/)
+    assert.match(chatText(tree), /   ├─ \[ \] \[#2\] West wall @CiTaskWorker\n   └─ \[ \] \[#3\] East wall \[未分配\]/)
     assert.match(tree, new RegExp(`/task group show ${groupId} open`))
-    const singleGroup = await command(admin, `/task group show ${groupId} all`, '任务组 · 全部')
+    const singleGroup = await command(admin, `/task group show ${groupId} all`, '任务组 [全部]')
     assert.match(singleGroup, /Build projects.*North gate.*West wall.*East wall/)
     const detail = await command(admin, '/task show 1', '子任务')
-    assert.match(detail, /├─ .*West wall.*└─ .*East wall/)
-    const assignedTree = await command(worker, '/task mine', '我的任务 · 未完成')
-    assert.match(assignedTree, /Build projects.*North gate.*上级.*   └─ .*West wall/)
+    assert.match(chatText(detail), /├─ .*West wall.*\n└─ .*East wall/)
+    const assignedTree = await command(worker, '/task mine', '我的任务 [未完成]')
+    assert.match(chatText(assignedTree), /Build projects\n.*North gate.*上级.*\n   └─ .*West wall/)
     assert.doesNotMatch(assignedTree, /East wall/)
     await command(worker, '/task create Forbidden', 'command.unknown.argument')
     await command(worker, '/task done 3', '只有任务负责人或管理员')
@@ -146,8 +163,8 @@ async function beforeRestart() {
     await command(admin, '/task done 1', '进度由子任务决定')
     await command(worker, '/task done 2', '任务已完成')
     assert.equal(findTask(await api(), (task) => task.id === 1).status, 'IN_PROGRESS')
-    const doneTree = await command(worker, '/task list done', '全服任务 · 已完成')
-    assert.match(doneTree, /Build projects.*North gate.*上级.*West wall/)
+    const doneTree = await command(worker, '/task list done', '全服任务 [已完成]')
+    assert.match(chatText(doneTree), /Build projects\n.*\[-\] .*North gate.*上级.*\n.*\[x\] .*West wall/)
     assert.doesNotMatch(doneTree, /East wall/)
     await command(worker, '/task done 3', '任务已完成')
     assert.equal(findTask(await api(), (task) => task.id === 1).status, 'DONE')
@@ -157,8 +174,8 @@ async function beforeRestart() {
 
     const created = await api({ type: 'saveTask', title: 'Temporary' })
     const temporary = findTask(created, (task) => task.title === 'Temporary').id
-    const ungroupedTree = await command(admin, '/task list all', '全服任务 · 全部')
-    assert.match(ungroupedTree, /Build projects.*未分组.*└─ .*Temporary/)
+    const ungroupedTree = await command(admin, '/task list all', '全服任务 [全部]')
+    assert.match(chatText(ungroupedTree), /Build projects.*未分组\n└─ .*Temporary/s)
     const lowercase = await connectPlayer(workerName.toLowerCase())
     await command(admin, `/task assign ${temporary} @${workerName.toLowerCase()}`, '已更新分配')
     assert.deepEqual(assignees(await api(), temporary), [workerName.toLowerCase()])
@@ -167,6 +184,18 @@ async function beforeRestart() {
     await command(admin, `/task assign ${temporary} @${workerName.toUpperCase()}`, '请按原样输入大小写')
     await command(admin, `/task assign ${temporary} @${workerName}`, '已更新分配')
     assert.deepEqual(assignees(await api(), temporary), [workerName, workerName.toLowerCase()].sort())
+    const longTitle = `开挖${'矿道'.repeat(25)}`
+    await api({ type: 'saveTask', id: temporary, title: longTitle })
+    const compact = await command(admin, '/task list all', '全服任务 [全部]')
+    const compactLine = chatText(compact).split('\n').find((line) => line.includes('开挖'))
+    assert.ok(compactLine)
+    assert.match(compactLine, /开挖矿道.*….*@citaskworker \+1/)
+    assert.ok(!compactLine.includes(longTitle))
+    const columns = Array.from(compactLine, (character) => /^[\x00-\x7f…]$/.test(character) ? 1 : 2)
+    assert.ok(columns.reduce((total, width) => total + width, 0) <= 48, compactLine)
+    const full = await command(admin, `/task show ${temporary}`, '负责人')
+    assert.ok(full.includes(longTitle))
+    assert.ok(chatText(full).includes(`负责人 @${workerName.toLowerCase()} @${workerName}`))
     const withFirstChild = await api({ type: 'saveTask', title: 'First temporary subtask', parentId: temporary })
     const firstChild = findTask(withFirstChild, (task) => task.parentId === temporary).id
     await api({ type: 'status', id: firstChild, status: 'DONE' })
@@ -179,7 +208,7 @@ async function beforeRestart() {
     await command(admin, `/task delete ${temporary} recursive`, '已删除 2 项任务')
     const disjoint = await api({ type: 'saveGroup', title: 'Throwaway group' })
     const throwawayGroup = disjoint.groups[0].id
-    const withGroupTask = await api({ type: 'saveTask', title: 'Group deletion check', groupId: throwawayGroup })
+    const withGroupTask = await api({ type: 'saveTask', title: 'Build annex', groupId: throwawayGroup })
     const groupTask = findTask(withGroupTask, (task) => task.groupId === throwawayGroup).id
     const groupChildren: number[] = []
     for (let index = 1; index <= 8; index++) {
@@ -189,11 +218,11 @@ async function beforeRestart() {
     }
     const groupCommand = `/task group show ${throwawayGroup} all`
     const firstPage = await command(admin, groupCommand, '第 1 / 2 页')
-    assert.match(firstPage, /Group deletion check.*Branch leaf 1.*Branch leaf 7/)
+    assert.match(firstPage, /Build annex.*Branch leaf 1.*Branch leaf 7/)
     assert.doesNotMatch(firstPage, /Branch leaf 8/)
     assert.ok(firstPage.includes(`${groupCommand} 2`))
     const secondPage = await command(admin, `${groupCommand} 2`, '第 2 / 2 页')
-    assert.match(secondPage, /Throwaway group.*Group deletion check.*上级.*Branch leaf 8/)
+    assert.match(secondPage, /Throwaway group.*Build annex.*上级.*Branch leaf 8/)
     assert.doesNotMatch(secondPage, /Branch leaf 7/)
     assert.ok(secondPage.includes(`${groupCommand} 1`))
     await apiError({ type: 'deleteGroup', id: throwawayGroup }, 400)

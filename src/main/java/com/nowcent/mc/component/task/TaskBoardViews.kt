@@ -40,7 +40,7 @@ internal object TaskBoardViews {
                         .map { TreeEntry(root, it) }
                 }
             }
-        return Component.literal("$title · ${filter.label}")
+        return Component.literal("$title [${filter.label}]")
             .append("\n")
             .append(TaskMessages.link("[全服任务]", "/task list ${filter.command}"))
             .append(" ")
@@ -57,17 +57,18 @@ internal object TaskBoardViews {
                         val group = groupId?.let(board::group)
                         append("\n")
                         if (group == null) append("未分组")
-                        else append(TaskMessages.link("[组 #${group.id} ${group.title}]", "/task group show ${group.id} ${filter.command}"))
+                        else append(TaskMessages.groupRow(group, "/task group show ${group.id} ${filter.command}"))
                         val branches = groupEntries.groupBy { it.root }.entries.toList()
                         branches.forEachIndexed { index, (root, branch) ->
                             val lastRoot = index == branches.lastIndex
-                            append("\n").append(branchPrefix(lastRoot)).append(row(board, root))
-                            if (branch.none { it.task.id == root.id }) append(" · 上级")
+                            append("\n").append(
+                                TaskMessages.taskRow(board, root, branchPrefix(lastRoot), branch.none { it.task.id == root.id })
+                            )
                             val childIndent = if (lastRoot) "   " else "│  "
                             val children = branch.map { it.task }.filter { it.id != root.id }
                             children.forEachIndexed { childIndex, child ->
-                                append("\n").append(childIndent + branchPrefix(childIndex == children.lastIndex))
-                                    .append(row(board, child))
+                                val indent = childIndent + branchPrefix(childIndex == children.lastIndex)
+                                append("\n").append(TaskMessages.taskRow(board, child, indent))
                             }
                         }
                     }
@@ -77,18 +78,22 @@ internal object TaskBoardViews {
 
     fun detail(board: TaskBoard, task: BoardTask, page: Int): Component {
         val children = board.children(task.id)
-        return row(board, task)
+        return TaskMessages.taskLink(task).append(" ").append(task.title)
+            .append("\n状态 ${board.status(task).label}").append(TaskMessages.progress(children))
+            .append("\n负责人")
             .apply {
+                if (task.assignees.isEmpty()) append(" 未分配")
+                else for (id in task.assignees) append(" @${board.playerName(id)}")
                 val parent = task.parentId?.let(board::task)
-                if (parent != null) append("\n主任务 ").append(TaskMessages.taskLink(parent)).append(" ${parent.title}")
+                if (parent != null) append("\n主任务 ").append(TaskMessages.taskLink(parent)).append(" ").append(parent.title)
                 val group = (task.groupId ?: parent?.groupId)?.let(board::group)
-                if (group != null) append("\n任务组 ").append(TaskMessages.groupLink(group)).append(" ${group.title}")
-                if (task.description.isNotEmpty()) append("\n${task.description}")
+                if (group != null) append("\n任务组 ").append(TaskMessages.groupLink(group)).append(" ").append(group.title)
+                if (task.description.isNotEmpty()) append("\n").append(task.description)
                 if (children.isNotEmpty() || page != 1) {
                     append("\n子任务")
                     appendPage(children, page, "/task show ${task.id}") { visible ->
                         visible.forEachIndexed { index, child ->
-                            append("\n").append(branchPrefix(index == visible.lastIndex)).append(row(board, child))
+                            append("\n").append(TaskMessages.taskRow(board, child, branchPrefix(index == visible.lastIndex)))
                         }
                     }
                 }
@@ -101,21 +106,12 @@ internal object TaskBoardViews {
             .apply {
                 appendPage(board.groups(), page, "/task group list") { visible ->
                     for (group in visible) {
-                        append("\n").append(TaskMessages.groupLink(group))
-                            .append(" ${group.title} · ${board.groupTasks(group.id).size} 项任务")
+                        append("\n").append(
+                            TaskMessages.groupRow(group, "/task group show ${group.id}", board.groupTasks(group.id).size)
+                        )
                     }
                 }
             }
-
-    private fun row(board: TaskBoard, task: BoardTask): MutableComponent {
-        val children = board.children(task.id)
-        val assignees = task.assignees.joinToString("、", transform = board::playerName).ifEmpty { "未分配" }
-        return TaskMessages.taskLink(task)
-            .append(" ${task.title} · ${board.status(task).label} · $assignees")
-            .apply {
-                if (children.isNotEmpty()) append(" · 子任务 ${children.count { it.status == TaskStatus.DONE }}/${children.size}")
-            }
-    }
 
     private fun branchPrefix(last: Boolean): String = if (last) "└─ " else "├─ "
 
