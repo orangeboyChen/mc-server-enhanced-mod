@@ -68,7 +68,7 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
         .then(literal("show").then(filtered(number("group")) { context, filter, page ->
             run(context) {
                 val group = group(context.number("group"))
-                context.reply(TaskBoardViews.list(this, groupTasks(group.id), group.title, "/task group show ${group.id}", filter, page))
+                context.reply(TaskBoardViews.tree(this, groupTasks(group.id), "任务组", "/task group show ${group.id}", filter, page))
             }
         }))
         .then(admin("create").then(text("title").executes { context ->
@@ -94,7 +94,7 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
         val assignee = if (mine) context.source.playerOrException.uuid else null
         val title = if (mine) "我的任务" else "全服任务"
         val command = if (mine) "/task mine" else "/task list"
-        context.reply(TaskBoardViews.list(this, list(assignee), title, command, filter, page))
+        context.reply(TaskBoardViews.tree(this, list(), title, command, filter, page, assignee))
     }
 
     private fun changeStatus(name: String, status: TaskStatus): LiteralArgumentBuilder<Source> =

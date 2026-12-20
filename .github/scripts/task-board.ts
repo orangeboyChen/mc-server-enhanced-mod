@@ -114,6 +114,16 @@ async function beforeRestart() {
     assert.match(login, /West wall/)
     assert.match(login, /run_command/)
     assert.match(login, /\/task mine/)
+    const tree = await command(worker, '/task', '全服任务 · 未完成')
+    assert.match(tree, /Build projects.*└─ .*North gate.*   ├─ .*West wall.*   └─ .*East wall/)
+    assert.match(tree, new RegExp(`/task group show ${groupId} open`))
+    const singleGroup = await command(admin, `/task group show ${groupId} all`, '任务组 · 全部')
+    assert.match(singleGroup, /Build projects.*North gate.*West wall.*East wall/)
+    const detail = await command(admin, '/task show 1', '子任务')
+    assert.match(detail, /├─ .*West wall.*└─ .*East wall/)
+    const assignedTree = await command(worker, '/task mine', '我的任务 · 未完成')
+    assert.match(assignedTree, /Build projects.*North gate.*上级.*   └─ .*West wall/)
+    assert.doesNotMatch(assignedTree, /East wall/)
     await command(worker, '/task create Forbidden', 'command.unknown.argument')
     await command(worker, '/task done 3', '只有任务负责人或管理员')
     await command(admin, `/task assign 2 @a ${workerName}`, '已更新分配')
@@ -136,6 +146,9 @@ async function beforeRestart() {
     await command(admin, '/task done 1', '进度由子任务决定')
     await command(worker, '/task done 2', '任务已完成')
     assert.equal(findTask(await api(), (task) => task.id === 1).status, 'IN_PROGRESS')
+    const doneTree = await command(worker, '/task list done', '全服任务 · 已完成')
+    assert.match(doneTree, /Build projects.*North gate.*上级.*West wall/)
+    assert.doesNotMatch(doneTree, /East wall/)
     await command(worker, '/task done 3', '任务已完成')
     assert.equal(findTask(await api(), (task) => task.id === 1).status, 'DONE')
     await api({ type: 'status', id: 3, status: 'TODO' })
@@ -144,6 +157,8 @@ async function beforeRestart() {
 
     const created = await api({ type: 'saveTask', title: 'Temporary' })
     const temporary = findTask(created, (task) => task.title === 'Temporary').id
+    const ungroupedTree = await command(admin, '/task list all', '全服任务 · 全部')
+    assert.match(ungroupedTree, /Build projects.*未分组.*└─ .*Temporary/)
     const lowercase = await connectPlayer(workerName.toLowerCase())
     await command(admin, `/task assign ${temporary} @${workerName.toLowerCase()}`, '已更新分配')
     assert.deepEqual(assignees(await api(), temporary), [workerName.toLowerCase()])
@@ -166,12 +181,25 @@ async function beforeRestart() {
     const throwawayGroup = disjoint.groups[0].id
     const withGroupTask = await api({ type: 'saveTask', title: 'Group deletion check', groupId: throwawayGroup })
     const groupTask = findTask(withGroupTask, (task) => task.groupId === throwawayGroup).id
-    const withGroupChild = await api({ type: 'saveTask', title: 'New group subtask', parentId: groupTask })
-    const groupChild = findTask(withGroupChild, (task) => task.parentId === groupTask).id
+    const groupChildren: number[] = []
+    for (let index = 1; index <= 8; index++) {
+        const title = `Branch leaf ${index}`
+        const withChild = await api({ type: 'saveTask', title, parentId: groupTask })
+        groupChildren.push(findTask(withChild, (task) => task.parentId === groupTask && task.title === title).id)
+    }
+    const groupCommand = `/task group show ${throwawayGroup} all`
+    const firstPage = await command(admin, groupCommand, '第 1 / 2 页')
+    assert.match(firstPage, /Group deletion check.*Branch leaf 1.*Branch leaf 7/)
+    assert.doesNotMatch(firstPage, /Branch leaf 8/)
+    assert.ok(firstPage.includes(`${groupCommand} 2`))
+    const secondPage = await command(admin, `${groupCommand} 2`, '第 2 / 2 页')
+    assert.match(secondPage, /Throwaway group.*Group deletion check.*上级.*Branch leaf 8/)
+    assert.doesNotMatch(secondPage, /Branch leaf 7/)
+    assert.ok(secondPage.includes(`${groupCommand} 1`))
     await apiError({ type: 'deleteGroup', id: throwawayGroup }, 400)
     await apiError({ type: 'deleteGroup', id: throwawayGroup, recursive: true, expectedTaskIds: [groupTask] }, 409)
     const saved = await api({
-        type: 'deleteGroup', id: throwawayGroup, recursive: true, expectedTaskIds: [groupTask, groupChild],
+        type: 'deleteGroup', id: throwawayGroup, recursive: true, expectedTaskIds: [groupTask, ...groupChildren],
     })
     assert.deepEqual(saved.tasks.map((task) => task.id), [1, 2, 3])
     console.log('Task board passed game and HTTP management, assignments, private reminders, and completion rules.')
