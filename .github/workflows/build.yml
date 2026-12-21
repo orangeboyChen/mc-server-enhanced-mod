@@ -29,6 +29,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      - name: Cache Bun package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'bun.lock') }}
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and verify the configured NeoForge JAR
         id: jar
@@ -66,27 +71,52 @@ jobs:
         with:
           name: server-enhanced-mod
           path: ${{ runner.temp }}/neoforge-server/mods
-      - name: Install NeoForge and Kotlin for Forge
+      - name: Read pinned test runtime versions
+        id: runtime
         run: |
-          neo=$(sed -n 's/^neo_version=//p' gradle.properties)
-          kff=$(sed -n 's/^kotlin_for_forge_version=//p' gradle.properties)
+          {
+            echo "minecraft=$(sed -n 's/^minecraft_version=//p' gradle.properties)"
+            echo "neoforge=$(sed -n 's/^neo_version=//p' gradle.properties)"
+            echo "kff=$(sed -n 's/^kotlin_for_forge_version=//p' gradle.properties)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Cache installed NeoForge and Kotlin for Forge
+        id: runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/neoforge-server/libraries
+            ${{ runner.temp }}/neoforge-server/run.sh
+            ${{ runner.temp }}/neoforge-server/user_jvm_args.txt
+            ${{ runner.temp }}/neoforge-server/mods/kotlinforforge-${{ steps.runtime.outputs.kff }}-all.jar
+          key: neoforge-e2e-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.minecraft }}-${{ steps.runtime.outputs.neoforge }}-${{ steps.runtime.outputs.kff }}
+      - name: Install NeoForge and Kotlin for Forge
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        env:
+          NEOFORGE_VERSION: ${{ steps.runtime.outputs.neoforge }}
+          KFF_VERSION: ${{ steps.runtime.outputs.kff }}
+        run: |
           cd "$RUNNER_TEMP/neoforge-server"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://maven.neoforged.net/releases/net/neoforged/neoforge/$neo/neoforge-$neo-installer.jar" \
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/$NEOFORGE_VERSION/neoforge-$NEOFORGE_VERSION-installer.jar" \
             --output installer.jar
           java -jar installer.jar --installServer .
           # The published all-in-one Mod includes the Kotlin language provider.
           kff_url=$(curl --fail --silent --show-error --retry 3 \
-            "https://api.modrinth.com/v2/project/ordsPcFz/version/$kff" \
-            | jq -er --arg file "kotlinforforge-$kff-all.jar" '.files[] | select(.filename == $file) | .url')
+            "https://api.modrinth.com/v2/project/ordsPcFz/version/$KFF_VERSION" \
+            | jq -er --arg file "kotlinforforge-$KFF_VERSION-all.jar" '.files[] | select(.filename == $file) | .url')
           curl --fail --silent --show-error --location --retry 3 \
-            "$kff_url" --output "mods/kotlinforforge-$kff-all.jar"
+            "$kff_url" --output "mods/kotlinforforge-$KFF_VERSION-all.jar"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      - name: Restore Bun package downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'bun.lock') }}
       - name: Install test dependencies
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Run Mod checks with a connected player
-        run: |
-          mc=$(sed -n 's/^minecraft_version=//p' gradle.properties)
-          python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server" "$mc"
+        env:
+          MINECRAFT_VERSION: ${{ steps.runtime.outputs.minecraft }}
+        run: python3 .github/scripts/smoke-test-server.py "$RUNNER_TEMP/neoforge-server" "$MINECRAFT_VERSION"

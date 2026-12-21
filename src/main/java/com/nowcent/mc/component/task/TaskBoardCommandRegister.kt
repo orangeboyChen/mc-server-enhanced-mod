@@ -39,7 +39,8 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
             .then(admin("assign").then(number("id").then(targets("players", true).executes { context ->
                 run(context) {
                     val players = TaskTargets.resolve(context.text("players"), context.source, this)
-                    context.saved("已更新分配", assign(context.number("id"), players))
+                    val task = TaskAssignments.assign(context.source.server, this, context.number("id"), players, context.actorName())
+                    context.saved("已更新分配", task)
                 }
             })))
             .then(admin("unassign").then(number("id")
@@ -107,7 +108,8 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
 
     private fun unassign(context: Context, selected: Boolean): Int = run(context) {
         val players = if (selected) TaskTargets.resolve(context.text("players"), context.source, this) else null
-        context.saved("已更新分配", unassign(context.number("id"), players))
+        val task = TaskAssignments.unassign(context.source.server, this, context.number("id"), players, context.actorName())
+        context.saved("已更新分配", task)
     }
 
     private fun delete(context: Context, recursive: Boolean): Int = run(context) {
@@ -145,6 +147,8 @@ internal class TaskBoardCommandRegister : ComponentCommandRegister {
     private fun Context.number(name: String): Int = IntegerArgumentType.getInteger(this, name)
 
     private fun Context.text(name: String): String = StringArgumentType.getString(this, name)
+
+    private fun Context.actorName(): String = source.player?.gameProfile?.name ?: "控制台"
 
     private fun Context.saved(action: String, task: BoardTask): Int =
         reply(Component.literal("$action ").append(TaskMessages.taskLink(task)).append(" ${task.title}"))

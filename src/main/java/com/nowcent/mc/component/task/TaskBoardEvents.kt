@@ -10,6 +10,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.util.UUID
 
 internal object TaskBoardEvents {
@@ -28,8 +29,14 @@ internal object TaskBoardEvents {
                         ?: return@mapNotNull null
                     // A UUID lookup only consults the existing cache and never calls Mojang.
                     val name = UsernameCache.getLastKnownUsername(uuid) ?: cache?.get(uuid)?.orElse(null)?.name
-                    name?.let { uuid to it }
-                }.toMap()
+                        ?: return@mapNotNull null
+                    val lastSaved = try {
+                        Files.getLastModifiedTime(path)
+                    } catch (_: NoSuchFileException) {
+                        return@mapNotNull null
+                    }
+                    SavedPlayerName(uuid, name, lastSaved)
+                }
             }
             TaskBoard.get(server).importPlayerNames(profiles)
         } catch (exception: IOException) {

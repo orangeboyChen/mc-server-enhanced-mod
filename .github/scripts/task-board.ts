@@ -3,6 +3,7 @@ import { command, connect, disconnect, packet, type TestPlayer } from './minecra
 
 const [, , version, adminName, httpUrl, phase] = Bun.argv
 const workerName = 'CiTaskWorker'
+const cachedPlayer = { id: '00000000-0000-4000-8000-000000000002', name: 'CiCachedPlayer', online: false }
 const players = new Set<TestPlayer>()
 
 interface Task {
@@ -12,12 +13,13 @@ interface Task {
     title: string
     description: string
     status: string
-    assignees: { name: string }[]
+    assignees: { id: string; name: string; online: boolean }[]
 }
 
 interface Snapshot {
     groups: { id: number; title: string }[]
     tasks: Task[]
+    players: Task['assignees']
 }
 
 async function connectPlayer(username: string): Promise<TestPlayer> {
@@ -93,6 +95,15 @@ function chatText(encoded: string): string {
     return render((JSON.parse(encoded) as { value: ChatCompound }).value)
 }
 
+async function expectTaskNotice(player: TestPlayer, prefix: string, title: string, id: number) {
+    const { content } = await packet(player.client, 'system_chat', ({ content }) => JSON.stringify(content).includes(prefix))
+    const notice = JSON.stringify(content)
+    assert.ok(notice.includes(`/task show ${id}`))
+    assert.match(notice, /run_command/)
+    assert.match(notice, /"aqua"/)
+    assert.equal(chatText(notice), `${prefix}${title}。[点击查看]\n蓝色文字可点击`)
+}
+
 async function beforeRestart() {
     const page = await fetch(`${httpUrl}/tasks`)
     assert.equal(page.status, 200)
@@ -100,6 +111,7 @@ async function beforeRestart() {
     const script = await fetch(`${httpUrl}/tasks/board.js`)
     assert.equal(script.status, 200)
     assert.match(await script.text(), /\/tasks\/api/)
+    assert.deepEqual((await api()).players.filter(({ name }) => name === cachedPlayer.name), [cachedPlayer])
 
     let worker = await connectPlayer(workerName)
     await disconnect(worker)
@@ -130,7 +142,9 @@ async function beforeRestart() {
     assert.match(login, /West wall/)
     assert.match(login, /run_command/)
     assert.match(login, /\/task mine/)
+    assert.match(chatText(login), /蓝色文字可点击/)
     const tree = await command(worker, '/task', '全服任务 [未完成]')
+    assert.match(chatText(tree), /蓝色文字可点击/)
     assert.match(chatText(tree), /Build projects\n└─ \[ \] \[#1\] North gate \[0\/2\] \[未分配\]/)
     assert.match(chatText(tree), /   ├─ \[ \] \[#2\] West wall @CiTaskWorker\n   └─ \[ \] \[#3\] East wall \[未分配\]/)
     assert.match(tree, new RegExp(`/task group show ${groupId} open`))
@@ -147,10 +161,16 @@ async function beforeRestart() {
     assert.deepEqual(assignees(await api(), 2), [adminName, workerName].sort())
     await command(admin, '/team add builders', 'commands.team.add.success')
     await command(admin, `/team join builders ${workerName}`, 'commands.team.join.success')
-    await command(admin, `/task assign 3 @a[team=builders] @${adminName}`, '已更新分配')
+    await Promise.all([
+        expectTaskNotice(worker, `${adminName}给你分配了一项任务：`, 'East wall', 3),
+        command(admin, `/task assign 3 @a[team=builders] @${adminName}`, '已更新分配'),
+    ])
     assert.deepEqual(assignees(await api(), 3), [adminName, workerName].sort())
     await command(admin, '/task assign 3 @a[team=none]', '没有匹配到在线玩家')
-    await api({ type: 'unassign', id: 3, targets: adminName })
+    await Promise.all([
+        expectTaskNotice(admin, '网页管理员取消了你的一项任务分配：', 'East wall', 3),
+        api({ type: 'unassign', id: 3, targets: adminName }),
+    ])
     await command(admin, `/task assign 3 ${adminName} @MissingPlayer`, '找不到玩家')
     assert.deepEqual(assignees(await api(), 3), [workerName])
 
@@ -176,6 +196,27 @@ async function beforeRestart() {
     const temporary = findTask(created, (task) => task.title === 'Temporary').id
     const ungroupedTree = await command(admin, '/task list all', '全服任务 [全部]')
     assert.match(chatText(ungroupedTree), /Build projects.*未分组\n└─ .*Temporary/s)
+    const assignedOffline = await api({ type: 'assign', id: temporary, targets: `@${cachedPlayer.name}` })
+    assert.deepEqual(findTask(assignedOffline, (task) => task.id === temporary).assignees, [cachedPlayer])
+    const rejoined = await connectPlayer(cachedPlayer.name)
+    const afterLogin = await api()
+    const currentProfile = afterLogin.players.find(({ name }) => name === cachedPlayer.name)
+    assert.ok(currentProfile?.online)
+    assert.notEqual(currentProfile.id, cachedPlayer.id)
+    assert.deepEqual(findTask(afterLogin, (task) => task.id === temporary).assignees, [cachedPlayer])
+    const detailWithHistoricalName = await command(admin, `/task show ${temporary}`, '负责人')
+    assert.ok(chatText(detailWithHistoricalName).includes(`负责人 @${cachedPlayer.name}`))
+    await api({ type: 'unassign', id: temporary, assigneeId: cachedPlayer.id })
+    await Promise.all([
+        expectTaskNotice(rejoined, '网页管理员给你分配了一项任务：', 'Temporary', temporary),
+        api({ type: 'assign', id: temporary, targets: `@${cachedPlayer.name}` }),
+    ])
+    await Promise.all([
+        expectTaskNotice(rejoined, `${adminName}取消了你的一项任务分配：`, 'Temporary', temporary),
+        command(admin, `/task unassign ${temporary}`, '已更新分配'),
+    ])
+    await disconnect(rejoined)
+    await waitForPlayerList(cachedPlayer.name, false)
     const lowercase = await connectPlayer(workerName.toLowerCase())
     await command(admin, `/task assign ${temporary} @${workerName.toLowerCase()}`, '已更新分配')
     assert.deepEqual(assignees(await api(), temporary), [workerName.toLowerCase()])

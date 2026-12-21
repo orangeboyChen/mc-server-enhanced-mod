@@ -1,7 +1,5 @@
 package com.nowcent.mc.component.task
 
-import net.minecraft.ChatFormatting
-import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import java.util.UUID
 
@@ -12,12 +10,8 @@ internal object TaskReminders {
         if (task.assignees.isEmpty()) throw TaskBoardException("任务 #$id 尚未分配。")
         val online = task.assignees.mapNotNull(server.playerList::getPlayer)
         if (online.isEmpty()) throw TaskBoardException("任务 #$id 的 ${task.assignees.size} 位负责人均离线。")
-        for (player in online) {
-            player.sendSystemMessage(
-                Component.literal("任务催办").withStyle(ChatFormatting.GOLD)
-                    .append("\n").append(TaskMessages.taskRow(board, task, showAssignees = false))
-            )
-        }
+        val message = TaskMessages.taskNotice("任务催办", board, task)
+        online.forEach { it.sendSystemMessage(message) }
         return "任务 #$id 已催办 ${online.size} 位负责人，${task.assignees.size - online.size} 位离线。"
     }
 

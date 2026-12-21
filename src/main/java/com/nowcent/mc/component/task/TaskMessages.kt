@@ -22,6 +22,8 @@ internal object TaskMessages {
     fun groupLink(group: TaskGroup): MutableComponent =
         link("[组 #${group.id}]", "/task group show ${group.id}")
 
+    fun clickHint(): Component = Component.literal("蓝色文字可点击").withStyle(ChatFormatting.GRAY)
+
     fun groupRow(group: TaskGroup, command: String, count: Int? = null): MutableComponent {
         val id = "[组 #${group.id}] "
         val countLabel = count?.let { " [$it 项]" }.orEmpty()
@@ -60,6 +62,16 @@ internal object TaskMessages {
         " [${children.count { it.status == TaskStatus.DONE }}/${children.size}]"
     }
 
+    fun taskNotice(heading: String, board: TaskBoard, task: BoardTask): Component =
+        Component.literal(heading).withStyle(ChatFormatting.GOLD)
+            .append("\n").append(taskRow(board, task, showAssignees = false))
+            .append("\n").append(clickHint())
+
+    fun assignmentNotice(prefix: String, task: BoardTask): Component =
+        Component.literal(prefix).append(singleLine(task.title)).append("。")
+            .append(link("[点击查看]", "/task show ${task.id}"))
+            .append("\n").append(clickHint())
+
     fun summary(heading: String, board: TaskBoard, tasks: List<BoardTask>): Component =
         Component.literal("$heading：你有 ${tasks.size} 项未完成任务。")
             .apply {
@@ -68,6 +80,7 @@ internal object TaskMessages {
                 }
             }
             .append("\n").append(link("[我的任务]", "/task mine"))
+            .append(" ").append(clickHint())
 
     private fun assigneeSummary(board: TaskBoard, task: BoardTask, available: Int): String {
         val first = task.assignees.firstOrNull() ?: return " [未分配]"

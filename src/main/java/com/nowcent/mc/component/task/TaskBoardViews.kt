@@ -41,6 +41,7 @@ internal object TaskBoardViews {
                 }
             }
         return Component.literal("$title [${filter.label}]")
+            .append(" ").append(TaskMessages.clickHint())
             .append("\n")
             .append(TaskMessages.link("[全服任务]", "/task list ${filter.command}"))
             .append(" ")
@@ -98,10 +99,12 @@ internal object TaskBoardViews {
                     }
                 }
             }
+            .append("\n").append(TaskMessages.clickHint())
     }
 
     fun groups(board: TaskBoard, page: Int): Component =
         Component.literal("任务组")
+            .append(" ").append(TaskMessages.clickHint())
             .append("\n").append(TaskMessages.link("[全服任务]", "/task list"))
             .apply {
                 appendPage(board.groups(), page, "/task group list") { visible ->
