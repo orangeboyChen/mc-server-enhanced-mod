@@ -15,6 +15,7 @@ import java.util.function.Supplier
 internal object TaskBoardHttp {
     private const val MAX_ACTION_BYTES = 64 * 1024
     private const val JSON_TYPE = "application/json; charset=utf-8"
+    private const val WEB_OPERATOR_NAME = "网页管理员"
     private val logger = LogUtils.getLogger()
     private val json = Json { encodeDefaults = true }
 
@@ -91,7 +92,8 @@ internal object TaskBoardHttp {
             "assign", "unassign" -> {
                 val source = server.createCommandSourceStack()
                 if (action.type == "assign") {
-                    board.assign(id(), TaskTargets.resolve(action.targets, source, board))
+                    val players = TaskTargets.resolve(action.targets, source, board)
+                    TaskAssignments.assign(server, board, id(), players, WEB_OPERATOR_NAME)
                 } else {
                     val players = when {
                         action.assigneeId != null -> setOf(runCatching { UUID.fromString(action.assigneeId) }.getOrNull()
@@ -99,7 +101,7 @@ internal object TaskBoardHttp {
                         action.targets.isNotBlank() -> TaskTargets.resolve(action.targets, source, board)
                         else -> null
                     }
-                    board.unassign(id(), players)
+                    TaskAssignments.unassign(server, board, id(), players, WEB_OPERATOR_NAME)
                 }
                 "已更新任务 #${id()} 的负责人。"
             }

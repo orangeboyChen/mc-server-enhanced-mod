@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.level.saveddata.SavedData
+import java.nio.file.attribute.FileTime
 import java.util.UUID
 
 internal enum class TaskStatus(val label: String) {
@@ -25,6 +26,8 @@ internal data class BoardTask(
 
 internal data class TaskGroup(val id: Int, val title: String)
 
+internal data class SavedPlayerName(val id: UUID, val name: String, val lastSaved: FileTime)
+
 internal class TaskBoardException(message: String) : IllegalArgumentException(message)
 
 internal class TaskBoardConflict(message: String) : IllegalStateException(message)
@@ -33,6 +36,7 @@ internal class TaskBoard private constructor(
     private var nextId: Int = 1,
     private val tasks: MutableMap<Int, BoardTask> = mutableMapOf(),
     private val playerNames: MutableMap<UUID, String> = mutableMapOf(),
+    private val historicalPlayerNames: MutableMap<UUID, String> = mutableMapOf(),
     private var nextGroupId: Int = 1,
     private val groups: MutableMap<Int, TaskGroup> = mutableMapOf()
 ) : SavedData() {
@@ -166,7 +170,7 @@ internal class TaskBoard private constructor(
         return matches.singleOrNull()?.key
     }
 
-    fun playerName(id: UUID): String = playerNames[id] ?: id.toString()
+    fun playerName(id: UUID): String = playerNames[id] ?: historicalPlayerNames[id] ?: "未知玩家"
 
     fun knownPlayerNames(): Collection<String> = playerNames.values
 
@@ -174,16 +178,26 @@ internal class TaskBoard private constructor(
 
     fun recordLogin(id: UUID, name: String) {
         if (playerNames[id] == name) return
-        playerNames.entries.removeIf { it.value == name }
+        playerNames.entries.firstOrNull { it.value == name }?.key?.let { previousId ->
+            historicalPlayerNames[previousId] = name
+            playerNames.remove(previousId)
+        }
+        historicalPlayerNames.remove(id)
         playerNames[id] = name
         setDirty()
     }
 
-    fun importPlayerNames(profiles: Map<UUID, String>) {
-        val uniqueNames = profiles.entries.groupBy { it.value }
-        for (entries in uniqueNames.values) {
-            val (id, name) = entries.singleOrNull() ?: continue
-            if (id !in playerNames && name !in playerNames.values) recordLogin(id, name)
+    fun importPlayerNames(profiles: List<SavedPlayerName>) {
+        for ((name, entries) in profiles.groupBy { it.name }) {
+            if (name !in playerNames.values) {
+                val latest = entries.maxBy { it.lastSaved }
+                if (latest.id !in playerNames && entries.count { it.lastSaved == latest.lastSaved } == 1) {
+                    recordLogin(latest.id, name)
+                }
+            }
+            for (entry in entries) {
+                if (entry.id !in playerNames && historicalPlayerNames.putIfAbsent(entry.id, name) == null) setDirty()
+            }
         }
     }
 
@@ -251,9 +265,8 @@ internal class TaskBoard private constructor(
                 })
             }
         })
-        tag.put("players", CompoundTag().apply {
-            playerNames.forEach { (uuid, name) -> putString(uuid.toString(), name) }
-        })
+        tag.put("players", saveNames(playerNames))
+        tag.put("historicalPlayerNames", saveNames(historicalPlayerNames))
         tag.put("groups", ListTag().apply {
             for (group in groups.values) {
                 add(CompoundTag().apply {
@@ -263,6 +276,10 @@ internal class TaskBoard private constructor(
             }
         })
         return tag
+    }
+
+    private fun saveNames(names: Map<UUID, String>): CompoundTag = CompoundTag().apply {
+        names.forEach { (uuid, name) -> putString(uuid.toString(), name) }
     }
 
     companion object {
@@ -293,14 +310,17 @@ internal class TaskBoard private constructor(
                 val id = entry.getInt("id")
                 id to TaskGroup(id, entry.getString("title"))
             }.toMutableMap()
-            val names = tag.getCompound("players")
             return TaskBoard(
                 nextId = maxOf(tag.getInt("nextId"), (tasks.keys.maxOrNull() ?: 0) + 1),
                 tasks = tasks,
-                playerNames = names.allKeys.associate { UUID.fromString(it) to names.getString(it) }.toMutableMap(),
+                playerNames = loadNames(tag.getCompound("players")),
+                historicalPlayerNames = loadNames(tag.getCompound("historicalPlayerNames")),
                 nextGroupId = maxOf(tag.getInt("nextGroupId"), (groups.keys.maxOrNull() ?: 0) + 1),
                 groups = groups
             )
         }
+
+        private fun loadNames(tag: CompoundTag): MutableMap<UUID, String> =
+            tag.allKeys.associate { UUID.fromString(it) to tag.getString(it) }.toMutableMap()
     }
 }

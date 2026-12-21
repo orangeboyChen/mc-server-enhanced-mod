@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import gzip
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -77,6 +78,20 @@ def verify_player_and_webhook(minecraft_version, webhook):
     print("The player endpoint returned to zero after the client disconnected.")
 
 
+def seed_duplicate_profile(server_dir, world_name):
+    data_dir = server_dir / world_name / "playerdata"
+    data_dir.mkdir()
+    profiles = []
+    for index in (1, 2):
+        player_id = f"00000000-0000-4000-8000-{index:012d}"
+        player_file = data_dir / f"{player_id}.dat"
+        player_file.write_bytes(gzip.compress(b"\x0a\x00\x00\x00"))
+        last_saved = 1_700_000_000 + index
+        os.utime(player_file, (last_saved, last_saved))
+        profiles.append({"name": "CiCachedPlayer", "uuid": player_id, "expiresOn": "2027-01-01 00:00:00 +0000"})
+    (server_dir / "usercache.json").write_text(json.dumps(profiles))
+
+
 def start_server(server_dir, minecraft_version, webhook, world_name):
     (server_dir / "eula.txt").write_text("eula=true\n")
     (server_dir / "server.properties").write_text(
@@ -99,6 +114,7 @@ def start_server(server_dir, minecraft_version, webhook, world_name):
         f'[living-death-notification]\nurl="http://127.0.0.1:{webhook.server_port}/death"\n'
         'auth="Bearer e2e-token"\n\n[prometheus]\nport=19225\n'
     )
+    seed_duplicate_profile(server_dir, world_name)
     with running_server(server_dir, "smoke-test.log") as log_path:
         verify_player_and_webhook(minecraft_version, webhook)
         if f"{USERNAME} joined the game" not in log_path.read_text(errors="replace"):
